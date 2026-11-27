@@ -3,6 +3,7 @@ name = "codelingo"
 version = "0.1.0"
 edition = "2021"
 description = "Learn any programming language, a few minutes a day."
+license = "MIT"
 
 [dependencies]
 tiny_http = "0.12"

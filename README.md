@@ -38,3 +38,7 @@ The simulator is for learning. Always prove out a program on a real machine foll
 ## Third-party code
 
 Three.js (MIT) is vendored in `static/vendor/` with its licence.
+
+## Licence
+
+MIT. See `LICENSE`.
