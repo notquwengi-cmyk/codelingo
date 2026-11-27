@@ -287,10 +287,43 @@ mark.miss--gap { display: inline-block; width: 0.55em; height: 1.05em; vertical-
 }
 .gd-tile:not([disabled]):active, .gd-node:not([disabled]):active { transition: transform var(--dur-press); }
 
+/* ---------- splash ---------- */
+/* A sheet of paper over the window. Its rounded lower edge and thick lip hang below the
+   window at rest, and come into view as it lifts, like a card being picked up. */
+.splash {
+  position: fixed; inset: 0 0 -28px 0; z-index: 60; padding-bottom: 28px;
+  display: grid; place-items: center;
+  background: var(--paper-100);
+  border-bottom: 12px solid var(--paper-edge);
+  border-radius: 0 0 28px 28px;
+}
+.splash:empty { border-bottom-color: transparent; }
+.splash__body { display: grid; justify-items: center; gap: var(--space-3); margin-top: -4vh; }
+.splash__word { margin: 0 0 var(--space-2); letter-spacing: -0.01em; }
+.splash__bar { width: 240px; }
+.splash__line { margin: 0; min-height: 1.4em; font: 600 14px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace; color: var(--ink-muted); }
+/* Dips 10px (the knees bend), then goes up fast and keeps accelerating off the top. */
+.splash--out { animation: splash-lift 540ms forwards; pointer-events: none; }
+@keyframes splash-lift {
+  0%   { transform: none; animation-timing-function: cubic-bezier(0.3, 0, 0.5, 1); }
+  20%  { transform: translateY(10px); animation-timing-function: cubic-bezier(0.55, 0, 0.85, 0.35); }
+  100% { transform: translateY(-112%); }
+}
+.splash--fade { animation: fx-fade-out 240ms linear forwards; pointer-events: none; }
+@keyframes fx-fade-out { to { opacity: 0; } }
+/* The first screen comes up from just below, a beat behind the sheet, and settles. */
+.fx-enter-rise { animation: fx-enter-rise 520ms 120ms var(--motion-std) both; }
+@keyframes fx-enter-rise {
+  0%   { opacity: 0.3; transform: translateY(22px) scale(0.985); }
+  70%  { opacity: 1; transform: translateY(-3px); }
+  100% { transform: none; }
+}
+
 /* Reduced motion: things still change, they just don't move. */
 @media (prefers-reduced-motion: reduce) {
   .dock, .fx-pop, .fx-squash, .fx-settle, .fx-hurt, .fx-unlock { animation: none; }
-  .fx-enter, .fx-enter-back, .fx-enter-pop { animation: fx-fade var(--dur-ui) linear; }
+  .fx-enter, .fx-enter-back, .fx-enter-pop, .fx-enter-rise { animation: fx-fade var(--dur-ui) linear; }
+  .splash--out { animation: fx-fade-out 200ms linear forwards; }
   .caret { animation: none; }
   .tab__eye, .tab.tab-hop .tab__body, .tab.tab-hop .tab__shadow, .tab.tab-wince .tab__body { animation: none !important; }
   .tab__body, .tab__arm, .tab__eyes, .tab__eye { transition: none; }

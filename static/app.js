@@ -237,7 +237,7 @@
     // from the left, results grow in place. Re-renders of the same screen don't move.
     const key = A.view === "onboard" ? `ob${A.obStep}` : A.view === "track" ? `tr${A.trackStep}` : A.view === "lesson" ? `l${A.lesson?.step}` : A.view;
     if (key !== lastKey) {
-      const cls = A.dir === "back" || A.view === "path" ? "fx-enter-back" : RESULT_VIEWS.includes(A.view) ? "fx-enter-pop" : "fx-enter";
+      const cls = A.dir === "reveal" ? "fx-enter-rise" : A.dir === "back" || A.view === "path" ? "fx-enter-back" : RESULT_VIEWS.includes(A.view) ? "fx-enter-pop" : "fx-enter";
       root.querySelectorAll(".screen").forEach((s) => vfx.play(s, cls));
     }
     A.dir = "";
@@ -1084,19 +1084,63 @@
     if (ev.key === "Escape" && A.view === "lesson") act("quit");
   });
 
+  // ---------- splash ----------
+  // Covers the window while progress and the course load. Each real step moves the bar,
+  // so it never runs ahead of the work. When everything is in, Tab hops and, at the top
+  // of the hop, the whole sheet lifts off the window like a page, showing the first screen.
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const splashEl = document.getElementById("splash");
+  const splashAt = performance.now();
+  if (splashEl) splashEl.innerHTML = `<div class="splash__body">
+      ${mascot("typing", 128)}
+      <h1 class="t-display splash__word">Codelingo</h1>
+      <div class="gd-progress splash__bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12"><div class="gd-progress__fill" style="width:12%"></div></div>
+      <p class="splash__line"><span class="splash__text">Reading your progress</span><span class="caret"></span></p>
+    </div>`;
+  function splashStep(pct, text) {
+    if (!splashEl) return;
+    splashEl.querySelector(".gd-progress__fill").style.width = `${pct}%`;
+    splashEl.querySelector(".splash__bar").setAttribute("aria-valuenow", pct);
+    splashEl.querySelector(".splash__text").textContent = text;
+  }
+  // `show` renders the first screen; it runs as the sheet starts to lift, so that
+  // screen's entrance plays where you can see it.
+  async function splashDone(show, failed = false) {
+    if (!splashEl) return show();
+    // A splash that flashes for one frame reads as a glitch, so it stays up long enough to read.
+    const left = 700 - (performance.now() - splashAt);
+    if (left > 0) await sleep(left);
+    const tab = splashEl.querySelector(".tab");
+    if (!failed) {
+      splashStep(100, "Ready");
+      await sleep(360);
+      tab.setAttribute("class", "tab tab--right");
+      vfx.play(tab, "tab-hop");
+      sfx.learn();
+      await sleep(reduced ? 200 : 190);
+    }
+    splashEl.classList.add(failed ? "splash--fade" : "splash--out");
+    A.dir = failed ? "" : "reveal";
+    show();
+    await sleep(reduced || failed ? 260 : 560);
+    splashEl.remove();
+  }
+
   async function boot() {
     A.view = "loading"; render();
     try {
       [A.st, A.langs] = await Promise.all([api("/api/state"), api("/api/languages"), loadCatalog()]);
       if (A.st.onboarded && A.st.lang) {
+        splashStep(62, `Opening ${A.langs.find((l) => l.id === A.st.lang)?.name || "your course"}`);
         await loadCourse(A.st.lang);
-        go("path");
+        await splashDone(() => go("path"));
       } else {
         A.ob = { lang: A.st.lang || null, goal: A.st.goal || 20 };
         A.obStep = 0;
-        go("onboard");
+        await splashDone(() => go("onboard"));
       }
-    } catch (e) { A.err = e.message; go("error"); }
+    } catch (e) { A.err = e.message; splashDone(() => go("error"), true); }
   }
   boot();
 })();
