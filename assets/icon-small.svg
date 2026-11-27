@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Small sizes (16 to 32 px): no braces or mouth, a bigger face and thicker caret eyes. -->
+  <rect x="6" y="12" width="244" height="238" rx="52" fill="#d6c9ad"/>
+  <rect x="6" y="6" width="244" height="228" rx="52" fill="#fffaf0"/>
+  <rect x="30" y="74" width="196" height="160" rx="40" fill="#4a2a11"/>
+  <rect x="42" y="30" width="86" height="70" rx="22" fill="#925a2d"/>
+  <rect x="30" y="58" width="196" height="160" rx="40" fill="#925a2d"/>
+  <rect x="56" y="86" width="144" height="106" rx="24" fill="#4a2a11"/>
+  <rect x="88" y="108" width="24" height="44" rx="5" fill="#7ed957"/>
+  <rect x="144" y="108" width="24" height="44" rx="5" fill="#7ed957"/>
+</svg>

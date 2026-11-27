@@ -39,7 +39,11 @@ The simulator is for learning. Always prove out a program on a real machine foll
 
 While Discord is running, Codelingo can show what you're doing as your Discord status, for example "Lesson: Say hello · Learning Python". Switch it off with **Show on Discord** at the bottom of the lessons screen.
 
-It talks to Discord's local pipe directly and needs a Discord application id. Set `CODELINGO_DISCORD_ID` when building (`cargo build --release` bakes it in) or when running the app. With no id the toggle is hidden and nothing is sent. Upload an art asset named `codelingo` to the Discord application for the status image.
+It talks to Discord's local pipe directly and needs a Discord application id. Set `CODELINGO_DISCORD_ID` when building (`cargo build --release` bakes it in) or when running the app. With no id the toggle is hidden and nothing is sent. For the status image, upload `assets/icon-512.png` to the Discord application as an art asset named `codelingo`.
+
+## App icon
+
+The icon is Tab, the mascot, on a paper tile. `assets/icon.svg` is drawn for 48 px and up, and `assets/icon-small.svg` drops the braces and mouth so 16 to 32 px stay readable. `assets/codelingo.ico` holds both at 16 to 256 px, and `build.rs` links it into the Windows exe with `windres` (or `rc` on MSVC). Without either tool the app builds without an icon.
 
 ## Third-party code
 

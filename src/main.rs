@@ -754,10 +754,24 @@ mod window {
 
     pub fn run(url: &str) {
         let event_loop = EventLoop::new();
-        let window = WindowBuilder::new()
+        #[allow(unused_mut)]
+        let mut builder = WindowBuilder::new()
             .with_title("Codelingo")
             .with_inner_size(LogicalSize::new(1180.0, 820.0))
-            .with_min_inner_size(LogicalSize::new(380.0, 560.0))
+            .with_min_inner_size(LogicalSize::new(380.0, 560.0));
+        // The icon is resource 1 in the exe (assets/codelingo.rc, linked by build.rs).
+        #[cfg(windows)]
+        {
+            use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
+            use tao::window::Icon;
+            if let Ok(icon) = Icon::from_resource(1, None) {
+                builder = builder.with_window_icon(Some(icon));
+            }
+            if let Ok(icon) = Icon::from_resource(1, None) {
+                builder = builder.with_taskbar_icon(Some(icon));
+            }
+        }
+        let window = builder
             .build(&event_loop)
             .expect("could not open the window");
         let _view = WebViewBuilder::new()
