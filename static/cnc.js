@@ -143,7 +143,9 @@
     const cv = () => (st.progInch === stockInch ? 1 : st.progInch ? 25.4 : 1 / 25.4);
     const inside = (p) => {
       const e = 1e-4;
-      if (mill) return p[0] > box.x0 + e && p[0] < box.x1 - e && p[1] > box.y0 + e && p[1] < box.y1 - e && p[2] < -e && p[2] > box.z0 + e;
+      // The cutter's side reaches its radius past the programmed point.
+      const r = mill ? (cfg.stock.tool || 0) / 2 : 0;
+      if (mill) return p[0] > box.x0 - r + e && p[0] < box.x1 + r - e && p[1] > box.y0 - r + e && p[1] < box.y1 + r - e && p[2] < -e && p[2] > box.z0 + e;
       return p[0] < -e && p[0] > box.z0 + e && Math.abs(p[1]) < box.r - e;
     };
     const P = (pos) => (mill ? [pos.x, pos.y, pos.z] : [pos.z, pos.x]);
@@ -571,10 +573,13 @@
       snap();
     }
 
-    for (let bi = 0; bi < blocks.length && !stopped && !ended; bi++) {
+    let bi = 0;
+    for (; bi < blocks.length && !stopped && !ended; bi++) {
       const r = exec(bi);
       if (typeof r === "number") bi = r;
     }
+    if (!blocks.length) say("info", 1, "The program is empty. Type some blocks, or press Load sample.");
+    if (ended && bi < blocks.length) say("info", blocks[bi].line, "Lines after M30 or M02 never run.");
     if (!stopped && !ended && blocks.length) say("info", blocks[blocks.length - 1].line, "No M30 or M02 at the end. The program never formally ends.");
     if (blocks.length) {
       const l = blocks[0].line, ms = [];
@@ -1064,7 +1069,8 @@ M30
   }
 
   // ---------- code-answer normaliser ----------
-  const normCode = (s) => String(s).toUpperCase().replace(/[;()]/g, " ").trim().split(/\s+/).filter(Boolean)
+  // Comments go, and words split on their letters, so "G43H01Z1.M08" equals "G43 H01 Z1. M08".
+  const normCode = (s) => (String(s).toUpperCase().replace(/\([^)]*\)?/g, " ").replace(/;.*$/gm, " ").match(/[A-Z][+-]?[\d.]*/g) || [])
     .map((w) => { const m = w.match(/^([A-Z])([+-]?)0*(\d*)(\.?)(\d*)$/); if (!m) return w; let [, L, sg, a, , f] = m; f = f.replace(/0+$/, ""); return L + sg + (a || "0") + (f ? "." + f : ""); })
     .sort().join(" ");
 

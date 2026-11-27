@@ -387,7 +387,8 @@ mark.miss--gap { display: inline-block; width: 0.55em; height: 1.05em; vertical-
 .cnc-issue:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
 .cnc-issue--error, .cnc-issue--crash { border-color: var(--cherry-500); }
 .cnc-issue--warn { border-color: var(--sun-700); }
-.cnc-issue .gd-chip { margin-right: var(--space-1); }
+.cnc-issue .gd-chip, .cnc-unit .gd-chip, .cnc-gapnote .gd-chip { font: 800 12px/16px var(--font-round); padding: 1px 8px; margin: 0 var(--space-1) 0 0; vertical-align: 1px; box-shadow: inset 0 1px 0 var(--highlight), 0 2px 0 var(--paper-edge); }
+.cnc-issue--error .gd-chip, .cnc-issue--crash .gd-chip { background: var(--cherry-500); color: #fff; }
 .cnc-units { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); max-height: 340px; overflow-y: auto; }
 .cnc-unit { appearance: none; width: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: var(--space-2) var(--space-3); border: 2px solid var(--line); border-radius: var(--radius-md); background: var(--paper-100); color: var(--ink); cursor: pointer; }
 .cnc-unit__t { font: 800 15px/20px var(--font-round); }
