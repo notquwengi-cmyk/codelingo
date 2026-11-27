@@ -181,6 +181,20 @@
   }
 
   function gradeType(e, input) {
+    // Track questions: a number within a tolerance (the unit is optional), or G-code
+    // compared word by word, so spacing, order and leading zeros don't matter.
+    if (e.num != null) {
+      const m = String(input).replace(/,/g, "").replace(/−/g, "-").match(/[+-]?(\d+\.?\d*|\.\d+)/);
+      if (!m) return { ok: false };
+      const v = Number(m[0]);
+      if (Math.abs(v - e.num) <= (e.tol || 0) + 1e-9) return { ok: true };
+      if (Math.abs(Math.abs(v) - Math.abs(e.num)) <= (e.tol || 0) + 1e-9) return { ok: false, near: true, note: "Right size, wrong sign." };
+      return { ok: false };
+    }
+    if (e.gcode) {
+      const nc = window.Engine?.kits?.cnc?.normCode;
+      return { ok: !!nc && e.answers.some((a) => nc(a) === nc(input)) };
+    }
     const norm = (s) => String(s).trim().replace(/\s+/g, " ");
     const want = norm(e.answers[0]), got = norm(input);
     if (got === want) return { ok: true };
@@ -257,11 +271,12 @@
   let lastPresence = "";
   function presence() {
     if (!A.st?.discord_ready || !A.st.discord) return;
-    const learning = `Learning ${langName()}`;
+    let learning = `Learning ${langName()}`;
     const L = A.lesson;
     let p;
     if (A.view === "lesson" && L) {
-      const unit = L.mode === "lesson" ? A.course?.units?.[L.unit]?.title : "";
+      const unit = L.track ? L.track.title : L.mode === "lesson" ? A.course?.units?.[L.unit]?.title : "";
+      if (L.track) learning = `Role track: ${A.st.role}`;
       p = L.mode === "review" ? ["Practising", learning]
         : L.mode === "placement" ? ["Taking a placement check", learning]
         : [unit ? `Lesson: ${unit}` : "In a lesson", learning];
@@ -316,6 +331,14 @@
   ];
   // The CNC kit already has graded lessons for each CNC role, inside the engine.
   const kitUnits = (field, role) => (field === "cnc" && role && window.Engine?.kits?.cnc?.unitsFor ? Engine.kits.cnc.unitsFor(role).length : 0);
+  // The playable track for the current role, or null for fields whose lessons aren't written yet.
+  // Built once per role, so option order stays put between renders.
+  let trackCache = null;
+  function roleTrack(field = A.st?.field, role = A.st?.role) {
+    if (field !== "cnc" || !role || !window.Engine?.kits?.cnc?.trackUnits) return null;
+    if (trackCache?.role !== role) trackCache = { role, t: Engine.kits.cnc.trackUnits(role) };
+    return trackCache.t;
+  }
 
   async function loadCatalog() {
     if (A.catalog) return;
@@ -428,7 +451,7 @@
         : `<p class="t-body">First, a placement check: one question per unit, and it stops at your first miss. You start wherever that is.</p>`;
       const n = kitUnits(A.ob.field, A.ob.role);
       const track = A.ob.field
-        ? `<p class="t-body">Your role track is <strong>${esc(A.ob.role)}</strong>. It sits on your lessons screen with ${TRACK.length} units. ${n ? `Those units aren't written yet, but the CNC kit already has ${n} lessons for this role, and the track opens them.` : "Its lessons aren't written yet, so the units stay locked until they are."}</p>`
+        ? `<p class="t-body">Your role track is <strong>${esc(A.ob.role)}</strong>. It sits on your lessons screen with ${TRACK.length} units. ${n ? "They open one after another, and the CNC kit next to them has the simulator." : "Its lessons aren't written yet, so the units stay locked until they are."}</p>`
         : "";
       return obFrame(`
         <h1 class="t-title">Here's the plan</h1>
@@ -457,13 +480,31 @@
       </div></section>`;
     }
     const n = kitUnits(c.id, st.role);
-    const units = TRACK.map(([t, s], i) => `<li class="track-unit"><span class="track-num">${i + 1}</span><span class="track-text"><span class="t-body">${t}</span><span class="t-small">${s}</span></span><span class="gd-chip">Coming soon</span></li>`).join("");
+    const t = roleTrack();
+    const text = (title, sub) => `<span class="track-text"><span class="t-body">${title}</span><span class="t-small">${sub}</span></span>`;
+    let units, note;
+    if (t) {
+      // Units open in order, like the course path: done, the next one, then locked.
+      const done = new Set(st.courses?.[t.key]?.done || []);
+      const next = TRACK.findIndex((_, i) => !done.has(i));
+      units = TRACK.map(([title, sub], i) => {
+        const state = done.has(i) ? "done" : i === next ? "open" : "locked";
+        const num = state === "done" ? icon("check", 18) : i + 1;
+        const side = state === "done" ? `<span class="t-small">Done</span>` : state === "open" ? `<span class="gd-chip">${t.units[i].length} cards</span>` : "";
+        return `<li><button type="button" class="track-unit is-${state}" data-action="track-lesson" data-u="${i}" ${state === "locked" ? "disabled" : ""}
+          aria-label="${esc(title)}${state === "done" ? ", done" : state === "locked" ? ", locked" : ""}"><span class="track-num">${num}</span>${text(title, sub)}${side}</button></li>`;
+      }).join("");
+      note = `<p class="t-small">${next < 0 ? "All five units done. Practice them again any time, or" : "Built from the CNC research and marked where it has gaps. For the simulator questions,"} open the ${n} kit lessons.</p>
+        <div style="margin-top:var(--space-2)">${btn("Open the CNC kit", "track-kit", { variant: "secondary", block: false })}</div>`;
+    } else {
+      units = TRACK.map(([title, sub], i) => `<li class="track-unit"><span class="track-num">${i + 1}</span>${text(title, sub)}<span class="gd-chip">Coming soon</span></li>`).join("");
+      note = `<p class="t-small">These units are still to be written. They unlock as lessons for this role are added.</p>`;
+    }
     return `<section class="gd-card track"><div class="gd-card__body">
       <div class="goal-row"><div class="spacer"><p class="t-small">Role track · ${esc(c.name)}</p><p class="t-heading">${esc(st.role)}</p></div>
         <button class="link-btn" data-action="track">Change</button></div>
       <ol class="track-units">${units}</ol>
-      ${n ? `<p class="t-small">These units are still to be written. The CNC kit already has ${n} lessons for this role.</p><div style="margin-top:var(--space-2)">${btn(`Open the ${n} CNC lessons`, "track-kit", { variant: "secondary", block: false })}</div>`
-        : `<p class="t-small">These units are still to be written. They unlock as lessons for this role are added.</p>`}
+      ${note}
     </div></section>`;
   }
 
@@ -481,10 +522,10 @@
 
   // ---------- lessons ----------
   // mode: "lesson" (one unit), "review" (spaced practice), "placement"
-  function startSession(mode, exercises, unit = null) {
+  function startSession(mode, exercises, unit = null, track = null) {
     const items = exercises.map((e) => ({ ...e, bank: e.kind === "parsons" ? shuffleLines(e.lines) : null }));
     A.lesson = {
-      mode, unit, queue: items.slice(), total: items.length, cleared: 0, graded: 0, firstTry: 0,
+      mode, unit, track, queue: items.slice(), total: items.length, cleared: 0, graded: 0, firstTry: 0,
       seen: new Set(), mistakes: 0, cur: null, sel: null, placed: [], text: "", hint: false, fb: null, passed: [], start: Date.now(), combo: 0,
       xpBefore: A.st?.xp_today ?? 0,
     };
@@ -508,6 +549,12 @@
   async function startLesson(u) {
     const unit = A.course.units[u];
     startSession("lesson", unit.exercises, u);
+  }
+  // A unit of the role track. Its progress is kept under its own key, apart from the language course.
+  function startTrack(u) {
+    const t = roleTrack();
+    if (!t || !t.units[u]) return;
+    startSession("lesson", t.units[u], u, { key: t.key, title: TRACK[u][0] });
   }
   async function startReview() {
     try {
@@ -603,11 +650,11 @@
     const perfect = L.mistakes === 0;
     const xp = L.mode === "review" ? 10 : 10 + (perfect ? 5 : 0);
     try {
-      A.st = await api("/api/complete", { lang: A.st.lang, unit: L.mode === "lesson" ? L.unit : undefined, xp });
-      await loadCourse(A.st.lang);
+      A.st = await api("/api/complete", { lang: L.track ? L.track.key : A.st.lang, unit: L.mode === "lesson" ? L.unit : undefined, xp });
+      if (!L.track) await loadCourse(A.st.lang);
     } catch (e) { A.err = e.message; }
     L.result = { xp, acc: L.graded ? Math.round((L.firstTry / new Set([...L.seen]).size) * 100) : 100, perfect };
-    if (L.mode === "lesson") A.justUnlocked = L.unit + 1;
+    if (L.mode === "lesson" && !L.track) A.justUnlocked = L.unit + 1;
     go("done");
     celebrate(L);
   }
@@ -658,7 +705,8 @@
       body = `${ask(e.prompt, "t-title")}
         ${codeBlock}
         ${e.output != null ? card("", `<div class="output"><span class="term-label">output</span><pre>${esc(e.output)}</pre></div>`, true) : ""}
-        <p class="t-body">${esc(e.explain)}</p>`;
+        ${e.points ? `<ul class="learn-points">${e.points.map((p) => `<li><span class="t-body">${inlineCode(p.t)}</span><span class="t-small src">Source: ${esc(p.s)}</span></li>`).join("")}</ul>` : ""}
+        ${e.explain ? `<p class="t-body ${e.gap ? "learn-gap" : ""}">${esc(e.explain)}</p>` : ""}`;
     } else if (e.kind === "choice") {
       const opts = e.options.map((o, i) => {
         let state = "";
@@ -679,8 +727,8 @@
       // Recall instead of recognition: no options to pick from, the learner produces the output.
       body = `${ask(e.prompt)}${codeBlock}
         <label class="gd-card gd-card--leather answer-box ${locked ? (L.fb.ok ? "is-ok" : "is-bad") : ""}"><span class="gd-card__body">
-          <span class="term-label">output</span>
-          <input class="answer-input" ${typedAttrs} value="${esc(L.text)}" placeholder="Type it here" aria-label="What the code prints">
+          <span class="term-label">${esc(e.term || "output")}</span>
+          <input class="answer-input ${e.mono ? "mono" : ""}" ${typedAttrs} value="${esc(L.text)}" placeholder="Type it here" aria-label="${e.term ? "Your " + esc(e.term) : "What the code prints"}">
         </span></label>`;
     } else if (e.kind === "write") {
       const ro = (lines) => (lines.length ? `<pre class="editor__ro">${esc(lines.join("\n"))}</pre>` : "");
@@ -701,7 +749,7 @@
     if (L.fb) {
       const { ok, repeat, wrong, note, near, miss } = L.fb;
       const right = e.kind === "choice" ? e.options[e.answer] : e.kind === "parsons" ? e.lines.join("\n") : e.answers?.[0] ?? "";
-      const label = { parsons: "In order", type: "It prints", write: "One way that works" }[e.kind] || "Answer";
+      const label = e.label || { parsons: "In order", type: "It prints", write: "One way that works" }[e.kind] || "Answer";
       const noteHtml = note ? `<span class="fb-note">${esc(note)}</span>` : "";
       const yours = e.kind === "write" && !ok ? `<span class="fb-label">Yours</span><pre class="fb-code mono">${markMiss(L.text, miss)}</pre>` : "";
       const msg = ok ? noteHtml + esc(e.explain)
@@ -861,7 +909,7 @@
       <div class="footer gd-stack" style="gap:var(--space-3)">${btn("Practice to earn hearts", "review", { primary: true })}${btn("End lesson", "to-path", { variant: "neutral" })}</div>`,
     done: () => {
       const L = A.lesson, r = L.result;
-      const unit = L.mode === "lesson" ? A.course?.units?.[L.unit] : null;
+      const unit = L.track ? L.track : L.mode === "lesson" ? A.course?.units?.[L.unit] : null;
       const name = unit ? esc(unit.title) : "Lesson";
       const title = L.mode === "review" ? `${L.total} review${L.total === 1 ? "" : "s"} done.` : r.perfect ? `${name}, no mistakes.` : `${name} done.`;
       // One number carries the screen; everything else is a line of text under it.
@@ -910,6 +958,7 @@
         A.st = await api("/api/profile", { field: A.ob.field || "", role: A.ob.field ? A.ob.role : "" });
         A.dir = "back"; return go("path");
       case "track-kit": return openEngine(A.st.field, A.st.role);
+      case "track-lesson": return startTrack(Number(el.dataset.u));
       case "ob-lang": A.ob.lang = el.dataset.id; A.err = ""; sfx.select(); render(); return popSelected();
       case "ob-set": A.ob[el.dataset.k] = el.dataset.k === "goal" ? Number(el.dataset.v) : el.dataset.v; sfx.select(); render(); return popSelected();
       case "ob-finish":

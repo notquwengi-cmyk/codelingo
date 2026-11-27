@@ -1068,6 +1068,69 @@ M30
     return list;
   }
 
+  // ---------- role track ----------
+  // The five units on the lessons screen, built from the same facts and questions as the kit
+  // so nothing new is claimed. They play in the main lesson player: facts become worked
+  // cards (two to a card, each with its source), questions become choice or typed answers.
+  // Simulator questions stay in the kit, where the simulator is.
+  const TRACK_KEY = (role) => "track:cnc:" + slug(role);
+  function trackUnits(role) {
+    const ru = roleUnit(role);
+    if (!ru) return null;
+    const core = Object.fromEntries(CORE.map((u) => [u.id, u]));
+    const br = ru.branches.map((b) => BR[b]).filter(Boolean);
+    const key = TRACK_KEY(role);
+    const build = (u, parts, extra = []) => {
+      const out = [];
+      let n = 0;
+      const id = () => `${key}:${u}:${n++}`;
+      for (const p of parts) {
+        for (let i = 0; i < p.facts.length; i += 2) {
+          const two = p.facts.slice(i, i + 2);
+          out.push({ id: id(), kind: "learn", prompt: p.title, points: two.map(([t, s]) => ({ t, s })), explain: "" });
+        }
+        if (p.gap) out.push({ id: id(), kind: "learn", gap: true, prompt: `Not taught yet: ${p.title.toLowerCase()}`, explain: p.gap });
+        for (const q of p.qs) { const e = convert(q, id); if (e) out.push(e); }
+      }
+      for (const q of extra) { const e = convert(q, id, q.step); if (e) out.push(e); }
+      return out;
+    };
+    const roleFacts = { title: role, facts: ru.facts, qs: ru.qs.slice(0, 2), gap: ru.gap };
+    // Step 5 runs one job in shop order and reuses a question from each core unit, then the
+    // role's own question. It is review in a sequence, not a new duty list: the research
+    // has no sourced day-to-day duties for several roles.
+    const firstQ = (u) => core[u].qs.find((q) => q.k !== "sim");
+    const steps = [["c1", "The print"], ["c5", "Set the machine"], ["c3", "Work out the cut"], ["c4", "Run it safely"], ["c2", "Measure the part"]]
+      .map(([u, s]) => ({ ...firstQ(u), step: s }));
+    const job = { title: "One job, start to finish", facts: [
+      ["This unit takes one part through the shop in order: read the print, set the machine, work out the cut, run it safely and measure it. Each step asks a question from the earlier units.", SRC.rep],
+      [`It ends with the work ${role} adds on top of the core: ${ru.facts[1][0].replace(/^What this role adds on top of the shared core: /, "").replace(/\.$/, "")}.`, SRC.rep],
+    ], qs: [] };
+    return { key, units: [
+      build(0, [roleFacts, core.c1]),
+      build(1, [core.c5, ...br.slice(0, 1)]),
+      build(2, [core.c3, ...br.slice(1, 2)]),
+      build(3, [core.c4, core.c2]),
+      build(4, [job, ...br.slice(2)], [...steps, { ...ru.qs[2], step: `What ${role} adds` }]),
+    ] };
+  }
+  function convert(q, id, step) {
+    if (!q || q.k === "sim") return null;
+    const prompt = step ? `${step}. ${q.q}` : q.q;
+    if (q.k === "mc") {
+      const options = shuffle(q.a);
+      return { id: id(), kind: "choice", prompt, options, answer: options.indexOf(q.a[0]), explain: q.why };
+    }
+    if (q.k === "num") {
+      return { id: id(), kind: "type", prompt, num: q.ans, tol: q.tol, unit: q.unit, answers: [`${q.ans}${q.unit ? " " + q.unit : ""}`],
+        label: "Answer", term: q.unit ? `answer (${q.unit})` : "answer", explain: q.why };
+    }
+    if (q.k === "type") {
+      return { id: id(), kind: "type", prompt, gcode: true, answers: q.ans, label: "One way that works", term: "G-code", mono: true, explain: q.why };
+    }
+    return null;
+  }
+
   // ---------- code-answer normaliser ----------
   // Comments go, and words split on their letters, so "G43H01Z1.M08" equals "G43 H01 Z1. M08".
   const normCode = (s) => (String(s).toUpperCase().replace(/\([^)]*\)?/g, " ").replace(/;.*$/gm, " ").match(/[A-Z][+-]?[\d.]*/g) || [])
@@ -1413,6 +1476,8 @@ M30
     next: "Next, the CNC simulator below: press Load sample, then Run. Your role's lessons are under it.",
     mount,
     unitsFor,
+    trackUnits,
+    normCode,
     _test: { run, sample, normCode, unitsFor, ROLES },
   };
 })();
