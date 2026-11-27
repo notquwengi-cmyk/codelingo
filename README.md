@@ -20,7 +20,7 @@ If you build inside a very deep folder on Windows and hit "The system cannot fin
 - Retrieval practice with immediate, elaborated feedback. The correct answer is always shown.
 - Mastery: a missed question comes back later in the same lesson.
 - Spaced repetition (SM-2 style) with interleaved review across units.
-- Small lessons and gentle motivation: streak, daily XP goal, and hearts you earn back by practising.
+- Small lessons and gentle motivation: a daily streak with its own screen after the first lesson of each day, a daily XP goal, hearts you earn back by practising, and gems. A lesson pays 5 gems and a hint costs 3.
 - Placement check for people who already code.
 
 ## Engines
@@ -32,6 +32,9 @@ The CNC engine adds a kit:
 - A G-code simulator with a controller switch (Fanuc-style, Haas and LinuxCNC mills; Fanuc lathe systems A, B and C, Haas and LinuxCNC lathes). It checks for crashes, rapids into stock, missing feed rates and other common mistakes, and supports roughing, finishing and threading cycles.
 - Lessons for all 37 CNC roles: a shared core (drawings, measurement, shop math, safety, G-code) plus specialist units, with multiple-choice, numeric, typed and simulator questions. Lessons that rest on gaps in the research are marked.
 - A speeds and feeds calculator.
+- Your own machines: make a mill or lathe with its travel, max RPM, feed and tool count, and the simulator checks programs against them. Import an STL or OBJ model of your machine to see it in the 3D view, and export or import a machine as a file.
+
+The kit sits in tabs on the right side (Simulator, Machine, Lessons, Feeds and Objects), so there's no long scroll.
 
 CNC roles also get a playable role track on the lessons screen: five units (field basics, tools of the role, everyday tasks, safety and quality, and one job from print to measured part) built from the same research, with a source under every fact. They play in the main lesson player, so they use hearts, mastery re-asks and the SRS. Worked-math questions get new numbers every time (the formula and stated constants stay as sourced), questions come in a new order, and about a third of multiple-choice questions ask you to judge one given answer instead. Practice mixes due track cards in with language cards and draws the rest at random, weighted toward shaky ones, so two sessions in a row differ.
 

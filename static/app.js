@@ -239,7 +239,7 @@
   const FX = window.FX || { sfx: new Proxy({}, { get: () => () => {} }), vfx: new Proxy({}, { get: () => () => {} }), muted: true, setMuted() {} };
   const { sfx, vfx } = FX;
   let lastKey = "";
-  const RESULT_VIEWS = ["done", "hearts", "placed", "error"];
+  const RESULT_VIEWS = ["done", "streak", "hearts", "placed", "error"];
 
   function render() {
     const v = VIEWS[A.view] || VIEWS.loading;
@@ -526,7 +526,7 @@
     const items = exercises.map((e) => ({ ...e, ...dealOptions(e), bank: e.kind === "parsons" ? shuffleLines(e.lines) : null }));
     A.lesson = {
       mode, unit, track, queue: items.slice(), total: items.length, cleared: 0, graded: 0, firstTry: 0,
-      seen: new Set(), mistakes: 0, cur: null, sel: null, placed: [], text: "", hint: false, fb: null, passed: [], start: Date.now(), combo: 0,
+      seen: new Set(), mistakes: 0, cur: null, sel: null, placed: [], text: "", hint: false, fb: null, passed: [], start: Date.now(), paid: new Set(), streakUp: null,
       xpBefore: A.st?.xp_today ?? 0,
     };
     sfx.whoosh();
@@ -621,12 +621,11 @@
     if (ok && firstTime) L.firstTry++;
     if (!ok) L.mistakes++;
     if (L.mode === "placement") L.passed.push({ unit: e.unit, ok });
-    L.combo = ok ? L.combo + 1 : 0;
     // Which lines of a Parsons answer are wrong, so the feedback can name them.
     const wrong = e.kind === "parsons" ? L.placed.map((p, k) => (e.bank[p].t === e.lines[k] ? -1 : k)).filter((k) => k >= 0) : [];
     L.fb = { ok, repeat: !firstTime, wrong, note: g.note || "", near: !!g.near, miss: g.miss || null };
     render();
-    feedbackFx(ok, L.combo);
+    feedbackFx(ok);
     if (L.mode !== "placement") {
       try {
         const before = A.st.hearts;
@@ -641,15 +640,43 @@
     }
   }
 
+  // A hint costs gems. The price is on the button, and it's disabled (with the reason) when
+  // you can't pay, so nobody finds out by tapping.
+  function hintBtn() {
+    const cost = A.st.hint_cost ?? 3, short = (A.st.gems ?? 0) < cost;
+    return `<span class="hint-slot">
+      <button type="button" class="link-btn" data-action="hint" ${short ? "disabled" : ""}>Show a hint <span class="hint-cost">${icon("gem", 14)}${cost}</span></button>
+      <span class="t-small hint-msg" aria-live="polite">${short ? `You have ${A.st.gems ?? 0} gems. Lessons pay 5.` : ""}</span>
+    </span>`;
+  }
+
+  // The streak screen: the flame catches (squash, stretch, settle), the number rolls over
+  // to the new day like an odometer, and today's dot lights last.
+  function streakFx() {
+    const s = A.lesson?.streakUp; if (!s) return;
+    const flame = root.querySelector(".streak-flame"), roll = root.querySelector(".streak-roll");
+    sfx.streak(s.to);
+    vfx.play(flame, "streak-ignite");
+    if (roll && s.from !== s.to && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      roll.innerHTML = `<span class="streak-old">${s.from}</span><span class="streak-new">${s.to}</span>`;
+      roll.classList.add("is-rolling");
+    }
+    setTimeout(() => {
+      const d = root.querySelector(".streak-dot.is-today");
+      vfx.play(d, "fx-pop");
+      vfx.spark(d, getComputedStyle(document.documentElement).getPropertyValue("--flame-600").trim(), 8);
+    }, 620);
+  }
+
   // Small, every-answer feedback: a squash on the badge and the tiles, a sound. No particles;
   // those are saved for the end of a lesson so they still mean something.
-  function feedbackFx(ok, combo) {
+  function feedbackFx(ok) {
     vfx.play(root.querySelector(".gd-feedback__badge"), "fx-squash");
     // Tab hops when you're right and just winces when you're not. The answer box
     // shakes, never the mascot: it's on your side.
     vfx.play(root.querySelector(".lesson-tab .tab"), ok ? "tab-hop" : "tab-wince");
     if (ok) {
-      sfx.correct(combo);
+      sfx.correct();
       root.querySelectorAll(".gd-tile--correct").forEach((t, i) => setTimeout(() => vfx.play(t, "fx-pop"), i * 45));
     } else {
       sfx.wrong();
@@ -680,12 +707,15 @@
     const L = A.lesson;
     const perfect = L.mistakes === 0;
     const xp = L.mode === "review" ? 10 : 10 + (perfect ? 5 : 0);
+    const dayBefore = A.st.last_day;
     try {
       A.st = await api("/api/complete", { lang: L.track ? L.track.key : A.st.lang, unit: L.mode === "lesson" ? L.unit : undefined, xp });
       if (!L.track) await loadCourse(A.st.lang);
     } catch (e) { A.err = e.message; }
     L.result = { xp, acc: L.graded ? Math.round((L.firstTry / new Set([...L.seen]).size) * 100) : 100, perfect };
     if (L.mode === "lesson" && !L.track) A.justUnlocked = L.unit + 1;
+    // The first lesson of a day extends the streak. That gets its own screen after this one.
+    if (A.st.last_day && A.st.last_day !== dayBefore) L.streakUp = { from: A.st.streak > 1 ? A.st.streak - 1 : 0, to: A.st.streak };
     go("done");
     celebrate(L);
   }
@@ -729,7 +759,7 @@
     const codeBlock = e.code ? `<pre class="code">${esc(e.code)}</pre>` : "";
     const locked = !!L.fb;
     // Tab sits next to every prompt and reacts to the answer.
-    const mood = !L.fb ? "idle" : !L.fb.ok ? "wrong" : L.combo >= 5 && L.combo % 5 === 0 ? "party" : "right";
+    const mood = !L.fb ? "idle" : !L.fb.ok ? "wrong" : "right";
     const ask = (h, cls = "t-heading") => `<div class="ask"><div class="lesson-tab">${mascot(mood, 64)}</div><h1 class="${cls}">${inlineCode(h)}</h1></div>`;
     const typedAttrs = `data-input spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" ${locked ? "readonly" : "data-autofocus"}`;
     if (e.kind === "learn") {
@@ -771,7 +801,7 @@
           ${ro(e.after)}
         </div>
         <div class="editor-foot">
-          ${L.hint ? `<p class="t-small hint">${inlineCode(e.hint)}</p>` : e.hint && !locked ? `<button type="button" class="link-btn" data-action="hint">Show a hint</button>` : "<span></span>"}
+          ${L.hint || L.paid.has(e.id) ? `<p class="t-small hint">${inlineCode(e.hint)}</p>` : e.hint && !locked ? hintBtn() : "<span></span>"}
           ${locked ? "" : `<span class="t-small keys" id="editor-keys">Enter to check. Shift + Enter for a new line.</span>`}
         </div>`;
     }
@@ -787,7 +817,7 @@
         : `${noteHtml}${yours}<span class="fb-label">${label}</span><pre class="fb-code mono">${esc(right)}</pre>${esc(e.explain)}`;
       // Titles say what happened, not how great you are. Same answer, same words.
       const title = ok
-        ? (L.combo === 5 || L.combo === 10 ? `${L.combo} in a row.` : repeat ? "Got it this time." : e.kind === "parsons" ? "Runs in that order." : "Right.")
+        ? (repeat ? "Got it this time." : e.kind === "parsons" ? "Runs in that order." : "Right.")
         : e.kind === "parsons"
           ? (wrong.length === 1 ? `Line ${wrong[0] + 1} is out of place.` : `${wrong.length} lines are out of place.`)
           : near ? "Close." : repeat ? "Still not it." : "Not this one.";
@@ -951,6 +981,25 @@
         <p class="t-body">${r.acc}% first try · ${A.st.streak}-day streak</p>
         <p class="t-small goal-note">${A.st.xp_today >= A.st.goal ? `Daily goal met: ${A.st.xp_today} of ${A.st.goal} XP.` : `${A.st.goal - A.st.xp_today} XP to today's goal.`}</p>
       </div>
+      <div class="footer">${btn("Continue", L.streakUp ? "to-streak" : "to-path", { primary: true })}</div>`;
+    },
+    streak: () => {
+      const s = A.lesson?.streakUp || { from: 0, to: A.st.streak };
+      // Seven dots, oldest first, ending today. Lit for each day the streak covers.
+      const dots = Array.from({ length: 7 }, (_, k) => {
+        const lit = 6 - k < s.to, today = k === 6;
+        return `<span class="streak-dot${lit ? " is-lit" : ""}${today ? " is-today" : ""}" aria-hidden="true"></span>`;
+      }).join("");
+      const copy = s.to === 1
+        ? "Day one. Come back tomorrow to make it two."
+        : `${s.to} days in a row. Come back tomorrow to keep it going.`;
+      return `<div class="screen center streak">
+        <div class="streak-flame" aria-hidden="true">${icon("flame", 132)}</div>
+        <p class="streak-num" aria-label="${s.to}-day streak"><span class="streak-roll" data-from="${s.from}" data-to="${s.to}">${s.to}</span></p>
+        <p class="streak-unit">day streak</p>
+        <div class="streak-week">${dots}</div>
+        <p class="t-body">${copy}</p>
+      </div>
       <div class="footer">${btn("Continue", "to-path", { primary: true })}</div>`;
     },
     placed: () => {
@@ -1004,11 +1053,23 @@
       case "unplace": if (!L.fb) { L.placed.splice(Number(el.dataset.k), 1); sfx.unselect(); render(); } return;
       case "check": return check();
       case "hint": {
-        if (!L || L.fb) return;
-        L.hint = true;
-        // Swap the link for the hint in place so the editor keeps its caret.
-        el.outerHTML = `<p class="t-small hint">${inlineCode(L.cur.hint)}</p>`;
-        root.querySelector("[data-input]")?.focus();
+        if (!L || L.fb || L.hint) return;
+        const id = L.cur.id, show = () => {
+          L.hint = true; L.paid.add(id);
+          const box = root.querySelector(".hint-slot");
+          if (box) box.outerHTML = `<p class="t-small hint">${inlineCode(L.cur.hint)}</p>`;
+          root.querySelector("[data-input]")?.focus();
+        };
+        if (L.paid.has(id)) return show();
+        try {
+          const r = await api("/api/hint", {});
+          A.st.gems = r.gems;
+          const g = root.querySelector(".gd-chip--gems span:not(.gd-chip__label)");
+          if (g) g.textContent = r.gems;
+          sfx.select(); show();
+        } catch (e) {
+          const m = root.querySelector(".hint-msg"); if (m) m.textContent = e.message;
+        }
         return;
       }
       case "continue": return advance();
@@ -1018,6 +1079,7 @@
         return;
       case "lesson": case "lesson-here": return startLesson(Number(el.dataset.u));
       case "review": return startReview();
+      case "to-streak": go("streak"); return streakFx();
       case "to-path":
         if (!A.st.onboarded) A.st = await api("/api/profile", { onboarded: true });
         go("path");

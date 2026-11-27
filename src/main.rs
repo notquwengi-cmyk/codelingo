@@ -39,6 +39,8 @@ fn valid_cat(id: &str) -> bool {
 }
 
 const MAX_HEARTS: u32 = 5;
+// A lesson pays 5 gems, so one lesson buys one hint with a little left over.
+const HINT_COST: u32 = 3;
 
 // ---------- progress ----------
 
@@ -247,6 +249,7 @@ impl App {
         let mut v = serde_json::to_value(&self.progress).unwrap_or(json!({}));
         v["ai"] = json!(api_key().is_some());
         v["discord_ready"] = json!(self.presence.available());
+        v["hint_cost"] = json!(HINT_COST);
         if let Some(o) = v.as_object_mut() {
             o.remove("cards");
         }
@@ -537,6 +540,39 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
     let path = url.split('?').next().unwrap_or("/").to_string();
     let q = query(&url);
     let method = req.method().clone();
+    // Imported machine models live apart from the scene: triangle positions as
+    // little-endian f32 in data/models/<id>.f32, so a big STL can't push a scene past 4 MB.
+    if let Some(rest) = path.strip_prefix("/api/models") {
+        let dir = app.lock().unwrap().data.join("models");
+        let id = rest.trim_start_matches('/');
+        if method == Method::Post && id.is_empty() {
+            let mut bytes = Vec::new();
+            let _ = req.as_reader().take(64 << 20).read_to_end(&mut bytes);
+            if bytes.is_empty() || bytes.len() % 36 != 0 {
+                return err_reply(req, 400, "Send whole triangles: 9 floats each");
+            }
+            // FNV-1a of the bytes, so the same model imported twice is stored once.
+            let mut h: u64 = 0xcbf29ce484222325;
+            for b in &bytes { h = (h ^ *b as u64).wrapping_mul(0x100000001b3); }
+            let id = format!("{h:016x}");
+            let _ = fs::create_dir_all(&dir);
+            return if fs::write(dir.join(format!("{id}.f32")), &bytes).is_ok() {
+                json_reply(req, json!({ "id": id }))
+            } else {
+                err_reply(req, 500, "Couldn't save the model")
+            };
+        }
+        if method == Method::Get && id.len() == 16 && id.chars().all(|c| c.is_ascii_hexdigit()) {
+            return match fs::read(dir.join(format!("{id}.f32"))) {
+                Ok(b) => {
+                    let h = Header::from_bytes("Content-Type", "application/octet-stream").unwrap();
+                    let _ = req.respond(Response::from_data(b).with_header(h));
+                }
+                Err(_) => err_reply(req, 404, "No such model"),
+            };
+        }
+        return err_reply(req, 400, "Bad model request");
+    }
     let mut body = String::new();
     if method == Method::Post {
         // Engine scenes can be larger than progress posts; 4 MB covers a busy scene.
@@ -682,6 +718,17 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
             let hearts = p.hearts;
             a.save();
             json_reply(req, json!({ "hearts": hearts }));
+        }
+        (Method::Post, "/api/hint") => {
+            let mut a = app.lock().unwrap();
+            a.progress.roll(&date);
+            if a.progress.gems < HINT_COST {
+                return err_reply(req, 400, &format!("A hint costs {HINT_COST} gems. Finish a lesson to earn 5."));
+            }
+            a.progress.gems -= HINT_COST;
+            let gems = a.progress.gems;
+            a.save();
+            json_reply(req, json!({ "gems": gems }));
         }
         (Method::Post, "/api/complete") => {
             let mut a = app.lock().unwrap();

@@ -150,14 +150,12 @@
     unselect() { if (!gate("sel")) return; wood(1700, 0, { vol: 0.07 }); wood(1700 * 0.89, 0.035, { vol: 0.05 }); },
     learn() { marimba(P[G5], 0, { vol: 0.13, wet: 0.08, decay: 0.28 }); },
 
-    // One motif, rising a scale step per answer in a row (capped), so a run sounds like a run.
-    correct(combo = 1) {
-      const b = E5 + Math.min(Math.max(combo, 1) - 1, 3);
+    // One motif, the same every time. Streaks are counted in days, not answers.
+    correct() {
+      const b = E5;
       marimba(P[b], 0, { vol: 0.2, pan: -0.08 });
       marimba(P[b + 3], 0.07, { vol: 0.22, pan: 0.08, decay: 0.42 });
       bell(P[b + 3], 0.07, { vol: 0.035, dur: 0.35, ratio: 3.5, index: 2.5, wet: 0.12 });
-      if (combo === 5 || combo === 10) bell(P[b + 3] * 2, 0.12, { vol: 0.05, dur: 0.6, index: 6 });
-      if (combo === 10) [b + 4, b + 5, b + 6].forEach((i, k) => marimba(P[Math.min(i, P.length - 1)], 0.2 + k * 0.05, { vol: 0.1, pan: -0.3 + k * 0.3, wet: 0.2 }));
     },
     // Falling minor third, dull and short. Says "no", doesn't scold. Never louder than correct.
     wrong() {
@@ -210,6 +208,23 @@
         });
       });
       if (perfect) bell(P[E6], 0.62, { vol: 0.06, dur: 1.1, ratio: 3.5, index: 3, pan: 0.3 });
+    },
+    // The flame catching: a low breath of filtered noise swelling up, then three marimba
+    // notes climbing to a bell. Longer streaks end one step higher (capped), so day 30 and
+    // day 2 aren't identical, but nothing here gets loud.
+    streak(days = 1) {
+      const c = audio(); if (!c) return;
+      const t = c.currentTime + 0.02;
+      const src = c.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+      const f = c.createBiquadFilter(); f.type = "bandpass"; f.Q.value = 0.9;
+      f.frequency.setValueAtTime(260, t); f.frequency.exponentialRampToValueAtTime(1500, t + 0.32);
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.07, t + 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+      src.connect(f).connect(g).connect(strip(c, { wet: 0.15 }));
+      src.start(t, Math.random() * 0.5); src.stop(t + 0.6);
+      const top = days >= 30 ? C6 : days >= 7 ? A5 : G5;
+      [C5, E5, top].forEach((n, k) => marimba(P[n], 0.28 + k * rand(0.085, 0.095), { vol: 0.18, pan: -0.2 + k * 0.2, wet: 0.2 }));
+      bell(P[top], 0.5, { vol: 0.07, dur: 1.2, ratio: 1.4, index: 5, wet: 0.25 });
     },
     goal() { [G5, C6].forEach((n, k) => bell(P[n] * 2, k * 0.11, { vol: 0.06, dur: 1, pan: k ? 0.3 : -0.3 })); },
     fail() { [G4, E4, C4].forEach((n, k) => knock(P[n], k * 0.17, { vol: 0.12, decay: 0.24, cutoff: 1100, bend: k === 2 ? 30 : 0 })); },

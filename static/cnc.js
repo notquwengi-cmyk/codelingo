@@ -160,7 +160,7 @@
 
     function addSeg(type, pts, opts = {}) {
       if (pts.length < 2) return;
-      const seg = { type, pts, line: cur.line, si: snaps.length };
+      const seg = { type, pts, line: cur.line, si: snaps.length, F: st.F, fm: st.feedMode, pin: st.progInch };
       if (!ghost) {
         if (type === "rapid" && !opts.nocheck) {
           const a = pts[0], z = pts[pts.length - 1];
@@ -1219,6 +1219,189 @@ M30
     .map((w) => { const m = w.match(/^([A-Z])([+-]?)0*(\d*)(\.?)(\d*)$/); if (!m) return w; let [, L, sg, a, , f] = m; f = f.replace(/0+$/, ""); return L + sg + (a || "0") + (f ? "." + f : ""); })
     .sort().join(" ");
 
+  // ---------- your own machines ----------
+  // A machine is a set of limits the simulator checks a program against, a simple
+  // frame drawn in 3D, and an optional imported model (STL or OBJ).
+  const MAX_TRIS = 1500000;
+  const uf = (from, to) => (from === to ? 1 : from === "inch" ? 25.4 : 1 / 25.4);
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const num = (v, lo, hi, d) => { const n = Number(v); return isFinite(n) && n >= lo && n <= hi ? n : d; };
+  const uName = (u) => (u === "inch" ? "in" : "mm");
+  function newMachine(type, units) {
+    const k = units === "mm" ? 25 : 1;
+    const base = { id: "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), type, units: units === "mm" ? "mm" : "inch", frame: true, model: null };
+    return type === "mill"
+      ? { ...base, name: "My mill", dialect: "haas", travel: { x: 20 * k, y: 16 * k, z: 20 * k }, maxRpm: 8000, maxFeed: 400 * k, tools: 20 }
+      : { ...base, name: "My lathe", dialect: "fanuc-a", maxDia: 10 * k, travel: { z: 20 * k }, maxRpm: 4000, tools: 12 };
+  }
+  function cleanModel(o) {
+    if (!o || typeof o !== "object" || !/^[0-9a-f]{16}$/.test(o.id)) return null;
+    const v3 = (a, lo, d) => (Array.isArray(a) && a.length === 3 ? a.map((v) => num(v, lo, 1e9, d)) : [d, d, d]);
+    return {
+      id: o.id, name: String(o.name || "model").slice(0, 80), units: o.units === "inch" ? "inch" : "mm", up: o.up === "y" ? "y" : "z",
+      turn: [0, 90, 180, 270].includes(+o.turn) ? +o.turn : 0, scale: num(o.scale, 1e-4, 1e4, 1),
+      ox: num(o.ox, -1e9, 1e9, 0), oy: num(o.oy, -1e9, 1e9, 0), oz: num(o.oz, -1e9, 1e9, 0),
+      tris: Math.round(num(o.tris, 0, MAX_TRIS, 0)), min: v3(o.min, -1e9, 0), size: v3(o.size, 0, 0),
+      color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : "#8d949b",
+    };
+  }
+  function cleanMachine(o) {
+    if (!o || typeof o !== "object" || (o.type !== "mill" && o.type !== "lathe")) return null;
+    const m = newMachine(o.type, o.units), big = m.units === "mm" ? 100000 : 4000;
+    m.name = String(o.name || "").slice(0, 60).trim() || m.name;
+    if (DIALECTS[m.type].some((d) => d.id === o.dialect)) m.dialect = o.dialect;
+    for (const ax of Object.keys(m.travel)) m.travel[ax] = num(o.travel?.[ax], 0.01, big, m.travel[ax]);
+    if (m.type === "lathe") m.maxDia = num(o.maxDia, 0.01, big, m.maxDia);
+    else m.maxFeed = num(o.maxFeed, 0.01, big * 100, m.maxFeed);
+    m.maxRpm = num(o.maxRpm, 1, 200000, m.maxRpm);
+    m.tools = Math.round(num(o.tools, 1, 999, m.tools));
+    m.frame = o.frame !== false;
+    m.model = cleanModel(o.model);
+    return m;
+  }
+
+  // STL (binary or ASCII) and OBJ to a flat list of triangles, 9 floats each.
+  function parseSTL(buf) {
+    const dv = new DataView(buf);
+    if (buf.byteLength >= 84) {
+      const n = dv.getUint32(80, true);
+      if (84 + n * 50 === buf.byteLength) {
+        if (n > MAX_TRIS) throw new Error(`This model has ${n} triangles. The limit is ${MAX_TRIS}.`);
+        const out = new Float32Array(n * 9);
+        for (let i = 0; i < n; i++) for (let j = 0; j < 9; j++) out[i * 9 + j] = dv.getFloat32(84 + i * 50 + 12 + j * 4, true);
+        return out;
+      }
+    }
+    const txt = new TextDecoder().decode(buf), re = /vertex\s+(\S+)\s+(\S+)\s+(\S+)/g, v = [];
+    let m;
+    while ((m = re.exec(txt))) { v.push(+m[1], +m[2], +m[3]); if (v.length > MAX_TRIS * 9) throw new Error(`This model has more than ${MAX_TRIS} triangles.`); }
+    if (!v.length || v.length % 9) throw new Error("This doesn't look like an STL file.");
+    return new Float32Array(v);
+  }
+  function parseOBJ(txt) {
+    const vs = [], out = [];
+    for (const raw of txt.split("\n")) {
+      const p = raw.trim().split(/\s+/);
+      if (p[0] === "v") vs.push([+p[1], +p[2], +p[3]]);
+      else if (p[0] === "f") {
+        const ix = p.slice(1).map((t) => { const i = parseInt(t, 10); return i < 0 ? vs.length + i : i - 1; });
+        for (let i = 1; i + 1 < ix.length; i++) for (const k of [ix[0], ix[i], ix[i + 1]]) {
+          const q = vs[k]; if (!q) throw new Error("A face in this OBJ points at a vertex that isn't there.");
+          out.push(q[0], q[1], q[2]);
+        }
+        if (out.length > MAX_TRIS * 9) throw new Error(`This model has more than ${MAX_TRIS} triangles.`);
+      }
+    }
+    if (!out.length) throw new Error("No faces found in this OBJ file.");
+    return new Float32Array(out);
+  }
+  function bbox(f) {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < f.length; i++) { const a = i % 3, v = f[i]; if (!isFinite(v)) throw new Error("The model has points that aren't numbers."); if (v < lo[a]) lo[a] = v; if (v > hi[a]) hi[a] = v; }
+    return { min: lo, size: hi.map((v, a) => v - lo[a]) };
+  }
+  function toB64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+  function fromB64(b) { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+  async function upload(f32) {
+    const r = await fetch("/api/models", { method: "POST", body: new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength) });
+    if (!r.ok) throw new Error((await r.text()) || "The model couldn't be saved.");
+    return (await r.json()).id;
+  }
+
+  // Checks against the machine's limits. Travel is checked as the distance the
+  // tool covers on each axis, since where part zero sits on the table isn't known.
+  function machineIssues(res, cfg, m, program) {
+    const out = [], f = uf(cfg.units, m.units), mu = uName(m.units), su = uName(cfg.units);
+    const mill = m.type === "mill", home = homeOf(cfg);
+    const hp = mill ? [home.x, home.y, home.z] : [home.z, home.x];
+    const isHome = (p) => p.every((v, i) => Math.abs(v - hp[i]) < 1e-6);
+    const axes = mill ? [["X", 0, m.travel.x], ["Y", 1, m.travel.y], ["Z", 2, m.travel.z]] : [["Z", 0, m.travel.z]];
+    for (const [name, i, trav] of axes) {
+      let lo = Infinity, hi = -Infinity, loL = 0, hiL = 0;
+      for (const sg of res.segs) {
+        if (sg.type === "contour") continue;
+        for (const p of sg.pts) { if (isHome(p)) continue; if (p[i] < lo) { lo = p[i]; loL = sg.line; } if (p[i] > hi) { hi = p[i]; hiL = sg.line; } }
+      }
+      const span = (hi - lo) * f;
+      if (isFinite(span) && span > trav + 1e-6) out.push({ level: "warn", line: Math.max(loL, hiL), msg: `The tool moves ${r2(span)} ${mu} along ${name}, but ${m.name} has ${r2(trav)} ${mu} of ${name} travel.` });
+    }
+    if (!mill) {
+      let r = 0, rl = 0;
+      for (const sg of res.segs) if (sg.type !== "contour") for (const p of sg.pts) if (!isHome(p) && Math.abs(p[1]) > r) { r = Math.abs(p[1]); rl = sg.line; }
+      if (2 * r * f > m.maxDia + 1e-6) out.push({ level: "warn", line: rl, msg: `The tool reaches ${r2(2 * r * f)} ${mu} diameter, but ${m.name} turns up to ${r2(m.maxDia)} ${mu}.` });
+      if (cfg.stock.dia * f > m.maxDia + 1e-6) out.push({ level: "warn", line: 1, msg: `The stock is ${r2(cfg.stock.dia)} ${su} across, more than ${m.name}'s ${r2(m.maxDia)} ${mu} maximum diameter.` });
+    }
+    const fast = res.snaps.find((sn) => isFinite(sn.S) && sn.S > m.maxRpm + 0.5);
+    if (fast) out.push({ level: "warn", line: fast.line, msg: `This asks for ${Math.round(fast.S)} RPM${fast.css ? " (constant surface speed)" : ""}, but ${m.name}'s spindle tops out at ${m.maxRpm}. The cut won't run at the speed you planned.` });
+    if (mill) {
+      const sg = res.segs.find((x) => x.type !== "rapid" && x.type !== "contour" && x.fm === "PERMIN" && x.F * uf(x.pin ? "inch" : "mm", m.units) > m.maxFeed + 1e-6);
+      if (sg) out.push({ level: "warn", line: sg.line, msg: `F${sg.F} is ${r2(sg.F * uf(sg.pin ? "inch" : "mm", m.units))} ${mu}/min, faster than ${m.name}'s ${r2(m.maxFeed)} ${mu}/min maximum feed.` });
+    }
+    String(program || "").split("\n").forEach((ln, i) => {
+      const code = ln.replace(/\([^)]*\)/g, "").replace(/;.*/, "");
+      for (const t of code.matchAll(/T(\d+)/gi)) {
+        const n = !mill && t[1].length === 4 ? parseInt(t[1].slice(0, 2), 10) : parseInt(t[1], 10);
+        if (n > m.tools) { out.push({ level: "warn", line: i + 1, msg: `T${t[1]} calls ${mill ? "tool" : "station"} ${n}, but ${m.name} has ${m.tools} ${mill ? "tool pockets" : "turret stations"}.` }); return; }
+      }
+    });
+    return out;
+  }
+
+  // A plain frame around the work, sized from the machine's travel. It shows where
+  // things are, not what a particular machine looks like.
+  const IRON = "#8d949b", DARK = "#5d646b", STEEL = "#b4bac0";
+  function frameProps(cfg, m, pos) {
+    const kk = cfg.units === "inch" ? 1 : 0.1, f = uf(m.units, cfg.units), s = cfg.stock;
+    const bx = (x, y, z, sx, sy, sz, color) => ({ shape: "box", x: x * kk, y: y * kk, z: z * kk, sx: sx * kk, sy: sy * kk, sz: sz * kk, color });
+    if (m.type === "mill") {
+      const b = stockBox(cfg), Tx = m.travel.x * f, Ty = m.travel.y * f, Tz = m.travel.z * f;
+      const Lt = cfg.units === "inch" ? 2 : 50, th = Math.max(Tz * 0.06, s.h * 0.3);
+      const tw = Tx * 1.2, td = Ty * 0.7, ty = -s.h - th / 2;
+      const baseH = Tz * 0.35, baseY = -s.h - th - baseH / 2;
+      const colD = Ty * 0.35, colZ = -b.cy - td / 2 - colD / 2 - Ty * 0.1;
+      const colBottom = -s.h - th - baseH, colTop = Math.max(pos.z + Lt, 0) + Tz * 0.5;
+      const hw = Math.max(Tx * 0.12, (s.tool || 0.5) * 3), hh = Tz * 0.25, hy = pos.z + Lt + hh / 2;
+      const ramFront = -pos.y, ramBack = colZ + colD / 2, ramD = Math.max(ramFront - ramBack, 0.01);
+      return [
+        bx(b.cx, ty, -b.cy, tw, th, td, STEEL),
+        bx(b.cx, baseY, -b.cy - Ty * 0.15, Tx * 0.9, baseH, Ty * 1.1, DARK),
+        bx(b.cx, (colBottom + colTop) / 2, colZ, Tx * 0.45, colTop - colBottom, colD, IRON),
+        bx(pos.x, hy, -pos.y, hw, hh, hw, IRON),
+        bx(pos.x, hy, ramBack + ramD / 2, hw * 0.8, hh * 0.6, ramD, IRON),
+      ];
+    }
+    const D = m.maxDia * f, Tz = m.travel.z * f, cl = Math.max(s.dia * 0.5, D * 0.12), cd = Math.max(s.dia * 1.4, D * 0.35);
+    const hw = Math.max(Tz * 0.2, cl * 2), x0 = -s.len - cl - hw, bedH = D * 0.25, ts = D * 0.18;
+    return [
+      { shape: "cylinder", x: (-s.len - cl / 2) * kk, y: 0, z: 0, sx: cd * kk, sy: cl * kk, sz: cd * kk, rz: 90, color: STEEL },
+      bx(x0 + hw / 2, 0, 0, hw, D * 0.8, D * 0.7, IRON),
+      bx(x0 + (Tz + hw + cl) / 2, -D * 0.5 - bedH / 2, 0, Tz + hw + cl, bedH, D * 0.6, DARK),
+      bx(pos.z, pos.x + ts * 0.5 + (cfg.units === "inch" ? 0.3 : 8), 0, ts, ts, ts, IRON),
+    ];
+  }
+  // Model placement: rotate so the model's up axis is up, turn about it, then
+  // offset (in the model's own units, along the machine's axes) from part zero.
+  function modelXf(cfg, m) {
+    const md = m.model, kk = cfg.units === "inch" ? 1 : 0.1, gu = uf(md.units, cfg.units) * kk, sc = gu * md.scale;
+    const rot = md.up === "z" ? { rx: -90, ry: 0, rz: md.turn } : { rx: 0, ry: md.turn, rz: 0 };
+    const pos = m.type === "mill" ? [md.ox, md.oz, -md.oy] : [md.oz, md.ox, -md.oy];
+    return { gu, sc, rot, pos: pos.map((v) => v * gu) };
+  }
+  function modelProp(cfg, m) {
+    const x = modelXf(cfg, m);
+    return { shape: "mesh", mesh: m.model.id, x: x.pos[0], y: x.pos[1], z: x.pos[2], ...x.rot, sx: x.sc, sy: x.sc, sz: x.sc, color: m.model.color };
+  }
+  // Offsets that put the middle of the model's box on part zero.
+  function centreModel(cfg, m) {
+    const md = m.model, x = modelXf(cfg, m), t = (md.turn * PI) / 180, c = md.min.map((v, i) => v + md.size[i] / 2);
+    let e;
+    if (md.up === "z") { const a = c[0] * Math.cos(t) - c[1] * Math.sin(t), b = c[0] * Math.sin(t) + c[1] * Math.cos(t); e = [a, c[2], -b]; }
+    else e = [c[0] * Math.cos(t) + c[2] * Math.sin(t), c[1], -c[0] * Math.sin(t) + c[2] * Math.cos(t)];
+    const T = e.map((v) => (-v * x.sc) / x.gu);
+    if (m.type === "mill") Object.assign(md, { ox: r2(T[0]), oz: r2(T[1]), oy: r2(-T[2]) });
+    else Object.assign(md, { oz: r2(T[0]), ox: r2(T[1]), oy: r2(-T[2]) });
+  }
+
   // ---------- mount ----------
   function mount(eng, host, opt) {
     const P = (eng.project.cnc ||= defaults("mill"));
@@ -1226,8 +1409,9 @@ M30
     const side = host.querySelector(".eng-side");
     const guide = side.querySelector(".eng-guide");
     const wrap = document.createElement("div");
-    wrap.className = "cnc-kit";
-    guide.after(wrap);
+    P.machines ||= [];
+    P.machineId ||= "generic-" + P.machine;
+    const cur = () => P.machines.find((m) => m.id === P.machineId) || null;
     let result = null, stepAt = -1, anim = 0, preview = null;
     const k = () => (P.units === "inch" ? 1 : 0.1);
     const toEng = (p, cfg) => (cfg.machine === "mill" ? [p[0] * kOf(cfg), p[2] * kOf(cfg), -p[1] * kOf(cfg)] : [p[0] * kOf(cfg), p[1] * kOf(cfg), 0]);
@@ -1255,6 +1439,8 @@ M30
         const sz = cfg.units === "inch" ? 0.2 : 0.5, p = toolPos || homeOf(cfg);
         Object.assign(tool, { shape: "box", x: p.z * kk, y: p.x * kk + sz * 0.7071, z: 0, sx: sz, sy: sz, sz: sz, rx: 0, ry: 0, rz: 45 });
       }
+      const m = cur();
+      eng.setProps(m && cfg === P && m.type === cfg.machine ? [...(m.frame ? frameProps(cfg, m, toolPos || homeOf(cfg)) : []), ...(m.model && eng.geoms[m.model.id] ? [modelProp(cfg, m)] : [])] : []);
       eng.need = true;
     }
     const COLORS = { feed: "#2f86cf", rapid: "#db4453", drill: "#44a61c", thread: "#2f86cf", contour: "#2f86cf" };
@@ -1283,7 +1469,7 @@ M30
       <section class="gd-card cnc-card"><div class="gd-card__body">
         <h2 class="gd-card__title t-heading">CNC simulator</h2>
         <div class="cnc-row">
-          <label class="eng-field">Machine<select data-c="machine"><option value="mill">Mill</option><option value="lathe">Lathe</option></select></label>
+          <label class="eng-field">Machine<select data-c="mach"></select></label>
           <label class="eng-field">Control<select data-c="dialect"></select></label>
           <label class="eng-field">Stock units<select data-c="units"><option value="inch">inch</option><option value="mm">mm</option></select></label>
         </div>
@@ -1300,6 +1486,7 @@ M30
         <p class="cnc-read mono t-small" aria-live="polite"></p>
         <ul class="cnc-issues"></ul>
       </div></section>
+      <section class="gd-card cnc-card"><div class="gd-card__body cnc-mach"></div></section>
       <section class="gd-card cnc-card"><div class="gd-card__body cnc-lessons"></div></section>
       <section class="gd-card cnc-card"><div class="gd-card__body">
         <h2 class="gd-card__title t-heading">Speeds and feeds</h2>
@@ -1316,11 +1503,20 @@ M30
         <p class="cnc-calc mono t-small"></p>
         <p class="t-small">Starting speeds from UPenn's table. Where it says 600+, the calculator uses 600. Tune from there.</p>
       </div></section>`;
-    const $ = (s) => wrap.querySelector(s);
+    // Each card becomes a tab in the side panel, so nothing needs a long scroll.
+    const panes = [...wrap.children].map((card) => { const d = document.createElement("div"); d.appendChild(card); return d; });
+    if (eng.addTab) {
+      eng.holdTab = true;
+      [["cnc", "Simulator"], ["cncmach", "Machine"], ["cnclessons", "Lessons"], ["cncfeeds", "Feeds"]].forEach(([id, label], i) => eng.addTab(id, label, panes[i], i === 0));
+    } else { wrap.className = "cnc-kit"; panes.forEach((d) => wrap.appendChild(d)); guide.after(wrap); }
+    const $ = (s) => { for (const d of panes) { const e = d.querySelector(s); if (e) return e; } return null; };
+    const on = (ev, fn) => panes.forEach((d) => d.addEventListener(ev, fn));
     const prog = $(".cnc-prog");
 
     function renderControls() {
-      $('[data-c="machine"]').value = P.machine;
+      $('[data-c="mach"]').innerHTML = `<option value="generic-mill">Generic mill (no limits)</option><option value="generic-lathe">Generic lathe (no limits)</option>` +
+        P.machines.map((m) => `<option value="${m.id}">${esc(m.name)} (${m.type})</option>`).join("");
+      $('[data-c="mach"]').value = cur() ? P.machineId : "generic-" + P.machine;
       $('[data-c="units"]').value = P.units;
       $('[data-c="blockDelete"]').checked = !!P.blockDelete;
       const ds = DIALECTS[P.machine];
@@ -1360,6 +1556,8 @@ M30
       if (eng.playing) eng.stop();
       preview = null;
       result = run(P.program, P);
+      const m = cur();
+      if (m && m.type === P.machine) result.issues.push(...machineIssues(result, P, m, P.program));
       renderIssues(result);
       return result;
     }
@@ -1393,7 +1591,7 @@ M30
       eng.setOverlays([]); syncScene(); readout(); renderIssues(null);
     }
 
-    wrap.addEventListener("click", (ev) => {
+    on("click", (ev) => {
       const b = ev.target.closest("button"); if (!b) return;
       const a = b.dataset.a;
       if (a === "run") animateRun();
@@ -1404,14 +1602,11 @@ M30
       else if (b.dataset.unit) openLesson(b.dataset.unit);
     });
     function showNote(t) { const r = $(".cnc-read"); r.textContent = t; }
-    wrap.addEventListener("change", (ev) => {
+    on("change", (ev) => {
       const t = ev.target;
-      if (t.dataset.c === "machine") {
-        const d = defaults(t.value);
-        Object.assign(P, { machine: t.value, dialect: d.dialect, stock: d.stock, program: "" });
-        if (P.units === "mm") P.stock = t.value === "mill" ? { w: 100, d: 75, h: 25, zero: "corner", tool: 12 } : { dia: 50, len: 75 };
-        renderControls(); reset(); save(); sfx("select");
-      } else if (t.dataset.c === "dialect") { P.dialect = t.value; renderControls(); result = null; save(); sfx("select"); }
+      if (t.dataset.c === "mach") { useMachine(t.value); sfx("select"); }
+      else if (t.dataset.c === "dialect") { P.dialect = t.value; if (cur()) cur().dialect = t.value; renderControls(); result = null; save(); sfx("select"); }
+      else if (t.dataset.m) machField(t);
       else if (t.dataset.c === "units") {
         const f = t.value === "mm" ? 25.4 : 1 / 25.4; P.units = t.value;
         for (const key of Object.keys(P.stock)) if (typeof P.stock[key] === "number") P.stock[key] = +(P.stock[key] * f).toFixed(3);
@@ -1420,7 +1615,7 @@ M30
       else if (t.dataset.s) { const v = t.dataset.s === "zero" ? t.value : parseFloat(t.value); if (t.dataset.s === "zero" || (v > 0 && isFinite(v))) { P.stock[t.dataset.s] = v; syncScene(); save(); } }
       else if (t.dataset.f) calc();
     });
-    wrap.addEventListener("input", (ev) => {
+    on("input", (ev) => {
       if (ev.target === prog) { P.program = prog.value; result = null; clearTimeout(prog._t); prog._t = setTimeout(save, 600); }
       else if (ev.target.dataset.f) calc();
     });
@@ -1434,6 +1629,152 @@ M30
       $(".cnc-calc").innerHTML = `${esc(m[0])}, ${tool === 1 ? "carbide" : "HSS"}: ${sfm}${m[3] && tool === 1 ? "+" : ""} SFM<br>RPM = 12 × ${sfm} / (π × ${d}) = ${Math.round(rpm)}<br>Feed = ${Math.round(rpm)} × ${z} × ${cl} = ${(rpm * z * cl).toFixed(1)} ipm` +
         (ae < 50 ? `<br>At ${ae}% stepover RCTF = ${f.toFixed(3)}: chip load ${(cl * f).toFixed(4)} keeps the same real chip, feed ${(rpm * z * cl * f).toFixed(1)} ipm` : "");
     }
+
+    // ---------- machine card ----------
+    function useMachine(id) {
+      const m = P.machines.find((x) => x.id === id) || null;
+      const type = m ? m.type : id === "generic-lathe" ? "lathe" : "mill";
+      if (type !== P.machine) {
+        const d = defaults(type);
+        Object.assign(P, { machine: type, dialect: d.dialect, stock: d.stock, program: "" });
+        if (P.units === "mm") P.stock = type === "mill" ? { w: 100, d: 75, h: 25, zero: "corner", tool: 12 } : { dia: 50, len: 75 };
+      }
+      P.machineId = m ? m.id : "generic-" + type;
+      if (m) P.dialect = m.dialect;
+      renderControls(); renderMachine(); reset(); save();
+    }
+    function addMachine(m) { P.machines.push(m); useMachine(m.id); }
+    function renderMachine() {
+      const m = cur(), el = $(".cnc-mach");
+      const head = `<h2 class="gd-card__title t-heading">Machine</h2>
+        <div class="cnc-row">
+          <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-mk="new-mill"><span class="gd-btn__label">New mill</span></button>
+          <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-mk="new-lathe"><span class="gd-btn__label">New lathe</span></button>
+          <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-mk="import"><span class="gd-btn__label">Import</span></button>
+          ${m ? `<button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-mk="export"><span class="gd-btn__label">Export</span></button>` : ""}
+        </div>
+        <input type="file" accept=".json,.stl,.obj" data-mk="file" hidden>
+        <p class="t-small cnc-mmsg" aria-live="polite"></p>`;
+      if (!m) {
+        el.innerHTML = head + `<p class="t-small">The generic ${P.machine} has no limits. Make your own machine, or import one, and the simulator checks each program against its travel, spindle speed, ${P.machine === "mill" ? "feed and tool pockets" : "diameter and turret stations"}. Import takes a machine file exported from Codelingo, or an STL or OBJ model of your machine.</p>`;
+        return;
+      }
+      const u = uName(m.units), md = m.model;
+      const fld = (key, label, v, step = "any") => `<label class="eng-field">${label}<input type="number" step="${step}" min="0" value="${v}" data-m="${key}"></label>`;
+      const axes = m.type === "mill" ? [["x", "X"], ["y", "Y"], ["z", "Z"]] : [["z", "Z"]];
+      const offs = m.type === "mill" ? [["ox", "X"], ["oy", "Y"], ["oz", "Z"]] : [["oz", "Z"], ["ox", "X (radius)"], ["oy", "Depth"]];
+      el.innerHTML = head + `
+        <label class="eng-field">Name<input type="text" maxlength="60" value="${esc(m.name)}" data-m="name"></label>
+        <div class="cnc-row">
+          <label class="eng-field">Units<select data-m="units"><option value="inch" ${m.units === "inch" ? "selected" : ""}>inch</option><option value="mm" ${m.units === "mm" ? "selected" : ""}>mm</option></select></label>
+          ${axes.map(([k, n]) => fld("t" + k, `${n} travel (${u})`, r2(m.travel[k]))).join("")}
+          ${m.type === "lathe" ? fld("maxDia", `Max diameter (${u})`, r2(m.maxDia)) : ""}
+        </div>
+        <div class="cnc-row">
+          ${fld("maxRpm", "Max RPM", m.maxRpm, "1")}
+          ${m.type === "mill" ? fld("maxFeed", `Max feed (${u}/min)`, r2(m.maxFeed)) : ""}
+          ${fld("tools", m.type === "mill" ? "Tool pockets" : "Turret stations", m.tools, "1")}
+        </div>
+        <p class="t-small">These start as round numbers, not a real machine's. Set them from your machine's spec sheet. Travel is checked as how far the tool goes on each axis, because Codelingo doesn't know where part zero sits on the table.</p>
+        <label class="cnc-check t-small"><input type="checkbox" data-m="frame" ${m.frame ? "checked" : ""}> Show a frame in the 3D view</label>
+        <h3 class="gd-card__title">Model</h3>
+        ${md ? `<p class="t-small">${esc(md.name)}: ${md.tris.toLocaleString()} triangles, ${md.size.map((v) => r2(v)).join(" × ")} ${uName(md.units)}. ${eng.geoms[md.id] ? "Shown in the 3D view." : "Loading..."}</p>
+          <div class="cnc-row">
+            <label class="eng-field">File units<select data-m="munits"><option value="mm" ${md.units === "mm" ? "selected" : ""}>mm</option><option value="inch" ${md.units === "inch" ? "selected" : ""}>inch</option></select></label>
+            <label class="eng-field">Up axis<select data-m="up"><option value="z" ${md.up === "z" ? "selected" : ""}>Z up</option><option value="y" ${md.up === "y" ? "selected" : ""}>Y up</option></select></label>
+            <label class="eng-field">Turn<select data-m="turn">${[0, 90, 180, 270].map((d) => `<option value="${d}" ${md.turn === d ? "selected" : ""}>${d}°</option>`).join("")}</select></label>
+            ${fld("scale", "Scale", md.scale)}
+          </div>
+          <div class="cnc-row">${offs.map(([k, n]) => `<label class="eng-field">${n} offset (${uName(md.units)})<input type="number" step="any" value="${md[k]}" data-m="${k}"></label>`).join("")}</div>
+          <div class="cnc-row">
+            <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-mk="centre"><span class="gd-btn__label">Centre on part zero</span></button>
+            <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-mk="unmodel"><span class="gd-btn__label">Remove model</span></button>
+          </div>
+          <p class="t-small">STL files don't store units. If the model looks far too big or small, change File units.</p>`
+        : `<p class="t-small">Add a 3D model of your machine (STL or OBJ, up to ${MAX_TRIS.toLocaleString()} triangles) with Import. It's drawn in the 3D view around the part.</p>`}
+        <div class="cnc-row"><button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-mk="delete"><span class="gd-btn__label">Delete this machine</span></button></div>`;
+    }
+    function mmsg(t) { const e = $(".cnc-mmsg"); if (e) e.textContent = t; }
+    function machChanged() { syncScene(); if (result && !preview) simulate(); save(); }
+    function machField(t) {
+      const m = cur(); if (!m) return;
+      const k = t.dataset.m, v = parseFloat(t.value), md = m.model;
+      if (k === "name") { m.name = t.value.trim().slice(0, 60) || m.name; renderControls(); }
+      else if (k === "units") {
+        const f = uf(m.units, t.value); m.units = t.value;
+        for (const a of Object.keys(m.travel)) m.travel[a] = r2(m.travel[a] * f);
+        if (m.maxDia) m.maxDia = r2(m.maxDia * f);
+        if (m.maxFeed) m.maxFeed = r2(m.maxFeed * f);
+        renderMachine();
+      }
+      else if (k === "frame") m.frame = t.checked;
+      else if (k[0] === "t" && k.length === 2) { if (v > 0) m.travel[k[1]] = v; }
+      else if (k === "maxDia" || k === "maxFeed" || k === "maxRpm") { if (v > 0) m[k] = v; }
+      else if (k === "tools") { if (v >= 1) m.tools = Math.round(v); }
+      else if (md && k === "munits") { md.units = t.value; renderMachine(); }
+      else if (md && k === "up") md.up = t.value;
+      else if (md && k === "turn") md.turn = +t.value;
+      else if (md && k === "scale") { if (v > 0) md.scale = v; }
+      else if (md && /^o[xyz]$/.test(k)) { if (isFinite(v)) md[k] = v; }
+      machChanged();
+    }
+    async function loadGeom(id) {
+      if (eng.geoms[id]) return true;
+      const r = await fetch(`/api/models/${id}`).catch(() => null);
+      if (!r || !r.ok) return false;
+      eng.geoms[id] = new Float32Array(await r.arrayBuffer());
+      return true;
+    }
+    async function importFile(file) {
+      const name = file.name.replace(/\.[^.]+$/, ""), ext = (file.name.match(/\.([^.]+)$/) || [])[1]?.toLowerCase();
+      mmsg(`Reading ${file.name}...`);
+      try {
+        if (ext === "json") {
+          const o = JSON.parse(await file.text());
+          if (o?.format !== "codelingo-cnc-machine") throw new Error("This isn't a Codelingo machine file.");
+          const m = cleanMachine(o.machine); if (!m) throw new Error("The machine in this file is missing its type.");
+          if (o.geometry && m.model) {
+            const u8 = fromB64(o.geometry);
+            if (u8.length % 36) throw new Error("The model in this file is damaged.");
+            const f32 = new Float32Array(u8.buffer);
+            m.model.id = await upload(f32); eng.geoms[m.model.id] = f32;
+          } else if (m.model && !(await loadGeom(m.model.id))) m.model = null;
+          addMachine(m); mmsg(`Imported ${m.name}.`);
+        } else if (ext === "stl" || ext === "obj") {
+          const f32 = ext === "stl" ? parseSTL(await file.arrayBuffer()) : parseOBJ(await file.text());
+          const bb = bbox(f32), id = await upload(f32);
+          eng.geoms[id] = f32;
+          if (!cur()) { const n = newMachine(P.machine, P.units); n.dialect = P.dialect; n.name = name.slice(0, 60) || n.name; P.machines.push(n); P.machineId = n.id; }
+          const m = cur();
+          m.model = cleanModel({ id, name, units: "mm", up: "z", turn: 0, scale: 1, tris: f32.length / 9, min: bb.min, size: bb.size });
+          centreModel(P, m);
+          renderControls(); renderMachine(); machChanged(); mmsg(`Loaded ${file.name}.`);
+        } else throw new Error("Import takes a .json machine file, or an .stl or .obj model.");
+        sfx("correct");
+      } catch (e) { mmsg(e.message || "That file couldn't be read."); sfx("wrong"); }
+    }
+    function exportMachine() {
+      const m = cur(); if (!m) return;
+      const g = m.model && eng.geoms[m.model.id];
+      const data = { format: "codelingo-cnc-machine", version: 1, machine: m, geometry: g ? toB64(new Uint8Array(g.buffer, g.byteOffset, g.byteLength)) : null };
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+      a.download = (m.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "machine") + ".cncmachine.json";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      mmsg(`Saved ${a.download}.`);
+    }
+    on("click", (ev) => {
+      const b = ev.target.closest("[data-mk]"); if (!b || b.tagName === "INPUT") return;
+      const k = b.dataset.mk, m = cur();
+      if (k === "new-mill" || k === "new-lathe") { const t = k.slice(4), n = newMachine(t, P.units); if (t === P.machine) n.dialect = P.dialect; addMachine(n); sfx("select"); }
+      else if (k === "import") $('[data-mk="file"]').click();
+      else if (k === "export") exportMachine();
+      else if (k === "centre" && m?.model) { centreModel(P, m); renderMachine(); machChanged(); sfx("tap"); }
+      else if (k === "unmodel" && m) { m.model = null; renderMachine(); machChanged(); sfx("unselect"); }
+      else if (k === "delete" && m && confirm(`Delete ${m.name}? This can't be undone.`)) { P.machines = P.machines.filter((x) => x !== m); useMachine("generic-" + m.type); sfx("unselect"); }
+    });
+    on("change", (ev) => { if (ev.target.dataset.mk === "file" && ev.target.files[0]) { importFile(ev.target.files[0]); ev.target.value = ""; } });
 
     // ---------- lessons card ----------
     function renderLessons() {
@@ -1548,14 +1889,16 @@ M30
       readout(res, cfg, sn);
     }
 
-    renderControls(); calc(); renderLessons();
+    renderControls(); calc(); renderLessons(); renderMachine();
     syncScene();
+    eng.holdTab = false;
+    for (const m of P.machines) if (m.model) loadGeom(m.model.id).then((ok) => { if (ok && cur() === m) { syncScene(); renderMachine(); } });
     readout();
     if (P.program) { result = run(P.program, P); renderIssues(result); stepAt = result.snaps.length - 1; show(result, P, Math.max(0, stepAt)); }
   }
 
   window.Engine.kits.cnc = {
-    next: "Next, the CNC simulator below: press Load sample, then Run. Your role's lessons are under it.",
+    next: "Next, the Simulator tab on the right: press Load sample, then Run. Make your own machine in the Machine tab. Your role's lessons are in the Lessons tab.",
     mount,
     unitsFor,
     trackUnits,

@@ -201,6 +201,38 @@
       }
     }
 
+    // Props: 3D-only scenery a kit draws (a machine frame, an imported model).
+    // Not saved, not selectable, not in 2D. Mesh props take positions from eng.geoms.
+    const props = new THREE.Group(); scene.add(props);
+    const meshGeos = new Map();
+    let propsVer = -1;
+    function geoFor(pr) {
+      if (pr.shape !== "mesh") return geos[pr.shape] || geos.box;
+      let g = meshGeos.get(pr.mesh);
+      const pos = eng.geoms[pr.mesh];
+      if (!g && pos) {
+        g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        g.computeVertexNormals();
+        meshGeos.set(pr.mesh, g);
+      }
+      return g || null;
+    }
+    function syncProps() {
+      if (propsVer === eng.propsVer) return;
+      propsVer = eng.propsVer;
+      for (const m of props.children) m.material.dispose();
+      props.clear();
+      for (const pr of eng.props) {
+        const g = geoFor(pr); if (!g) continue;
+        const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.1, color: new THREE.Color(pr.color || "#8a8f96"), side: THREE.DoubleSide, transparent: pr.opacity < 1, opacity: pr.opacity ?? 1 }));
+        m.position.set(pr.x || 0, pr.y || 0, pr.z || 0);
+        m.rotation.set((pr.rx || 0) * RAD, (pr.ry || 0) * RAD, (pr.rz || 0) * RAD);
+        m.scale.set(pr.sx ?? 1, pr.sy ?? 1, pr.sz ?? 1);
+        props.add(m);
+      }
+    }
+
     function sync() {
       const seen = new Set();
       for (const e of eng.project.entities) {
@@ -240,7 +272,7 @@
       const p = orbit.pitch * RAD, y = orbit.yaw * RAD;
       camera.position.set(orbit.tx + orbit.dist * Math.cos(p) * Math.sin(y), orbit.ty + orbit.dist * Math.sin(p), orbit.tz + orbit.dist * Math.cos(p) * Math.cos(y));
       camera.lookAt(orbit.tx, orbit.ty, orbit.tz);
-      sync(); syncLines();
+      sync(); syncLines(); syncProps();
       renderer.render(scene, camera);
     }
 
@@ -281,13 +313,14 @@
       orbit.dist = Math.min(150, Math.max(1.5, orbit.dist * (ev.deltaY < 0 ? 1 / 1.1 : 1.1)));
       eng.dirty(false);
     }, { passive: false });
-    return { el, draw, dispose() { renderer.dispose(); Object.values(geos).forEach((g) => g.dispose()); } };
+    return { el, draw, dispose() { renderer.dispose(); Object.values(geos).forEach((g) => g.dispose()); meshGeos.forEach((g) => g.dispose()); } };
   }
 
   // ---------- engine ----------
   function createEngine(project) {
     const eng = {
-      project, sel: null, playing: false, views: {}, view: null, host: null, listeners: {}, hud: "", time: 0, logs: [],
+      project, sel: null, playing: false, props: [], propsVer: 0, geoms: {},
+      setProps(list) { this.props = list; this.propsVer++; this.need = true; }, views: {}, view: null, host: null, listeners: {}, hud: "", time: 0, logs: [],
       on(ev, fn) { (this.listeners[ev] ||= []).push(fn); },
       emit(ev, ...a) { (this.listeners[ev] || []).forEach((fn) => fn(...a)); },
       need: true,
@@ -430,6 +463,8 @@
         </div>
         <aside class="eng-side">
           <section class="gd-card eng-guide"><div class="gd-card__body"></div></section>
+          <div class="eng-tabs" role="tablist" aria-label="Panels"></div>
+          <div class="eng-panes"><div class="eng-pane" data-pane="scene" role="tabpanel">
           <section class="gd-card"><h3 class="gd-card__title">Objects</h3><div class="gd-card__body">
             <div class="eng-add">${SHAPES.map((s) => `<button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-eng="add" data-s="${s}"><span class="gd-btn__label">${s[0].toUpperCase() + s.slice(1)}</span></button>`).join("")}</div>
             <ul class="eng-list"></ul>
@@ -441,6 +476,7 @@
             <ul class="mono"><li>self.x, .y, .z, .rx…, .sx…, .vx…, .color</li><li>dt  seconds per step (1/60)</li><li>input.axis("x" | "y")  -1, 0 or 1</li><li>input.key("Space")  held</li><li>input.pressed("Space")  this step</li><li>world.find(name), world.all(prefix)</li><li>world.spawn({shape, x, y, ...})</li><li>world.destroy(obj), world.touching(a, b)</li><li>world.text = "shown on screen"</li><li>world.time, world.first, world.log(...)</li></ul>
             <p>Velocity (vx, vy, vz) is added to position every step on its own.</p>
           </div></section>
+          </div></div>
         </aside>
       </div>`;
     const $ = (s) => host.querySelector(s);
@@ -515,7 +551,37 @@
     const all = () => { renderBar(); renderList(); renderInspector(); renderStatus(); renderGuide(); };
 
     eng.on("change", (why) => { renderList(); renderStatus(); if (why === "move") syncInspectorPos(); save(); });
-    eng.on("select", () => { renderList(); renderInspector(); });
+    eng.on("select", (id) => { renderList(); renderInspector(); if (id != null && eng.tabs.length > 1 && !eng.holdTab) showTab("scene"); });
+
+    // Side tabs: the engine's own panel is "Objects"; a kit adds its own with eng.addTab.
+    eng.tabs = [{ id: "scene", label: "Objects" }];
+    function renderTabs() {
+      const cur = eng.tabs.some((t) => t.id === eng.project.tab) ? eng.project.tab : eng.tabs[0].id;
+      $(".eng-tabs").hidden = eng.tabs.length < 2;
+      $(".eng-tabs").innerHTML = eng.tabs.map((t) => `<button type="button" class="eng-tab" role="tab" id="tab-${t.id}" aria-controls="pane-${t.id}" aria-selected="${t.id === cur}" tabindex="${t.id === cur ? 0 : -1}" data-tab="${t.id}">${esc(t.label)}</button>`).join("");
+      for (const el of host.querySelectorAll(".eng-pane")) { el.id = `pane-${el.dataset.pane}`; el.setAttribute("aria-labelledby", `tab-${el.dataset.pane}`); el.hidden = el.dataset.pane !== cur; }
+    }
+    function showTab(id, focus) {
+      if (eng.project.tab === id && !focus) return;
+      eng.project.tab = id; renderTabs(); eng.emit("tab", id);
+      if (focus) host.querySelector(`[data-tab="${id}"]`)?.focus();
+    }
+    eng.showTab = showTab;
+    eng.addTab = (id, label, el, first) => {
+      el.classList.add("eng-pane"); el.dataset.pane = id; el.setAttribute("role", "tabpanel");
+      $(".eng-panes").appendChild(el);
+      const at = first ? 0 : eng.tabs.findIndex((t) => t.id === "scene");
+      eng.tabs.splice(at < 0 ? eng.tabs.length : at, 0, { id, label });
+      if (first && !eng.project.tab) eng.project.tab = id;
+      renderTabs();
+    };
+    $(".eng-tabs").addEventListener("click", (ev) => { const b = ev.target.closest("[data-tab]"); if (b) { showTab(b.dataset.tab); FX.sfx.tap?.(); } });
+    $(".eng-tabs").addEventListener("keydown", (ev) => {
+      const i = eng.tabs.findIndex((t) => t.id === eng.project.tab), n = eng.tabs.length;
+      const j = ev.key === "ArrowRight" ? (i + 1) % n : ev.key === "ArrowLeft" ? (i - 1 + n) % n : ev.key === "Home" ? 0 : ev.key === "End" ? n - 1 : -1;
+      if (j >= 0) { ev.preventDefault(); showTab(eng.tabs[j].id, true); }
+    });
+    renderTabs();
     eng.on("moved", () => flag("moved"));
     eng.on("orbit", () => { if (eng.project.mode === "3d" && G.moved) flag("orbited"); });
     eng.on("mode", () => { renderBar(); renderStatus(); });
