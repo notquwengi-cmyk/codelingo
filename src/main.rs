@@ -251,7 +251,11 @@ impl App {
             o.remove("cards");
         }
         v["learned"] = json!(self.progress.cards.len());
-        v["due"] = json!(self.due_count(&self.progress.lang));
+        let mut due = self.due_count(&self.progress.lang);
+        if self.progress.field == "cnc" && !self.progress.role.is_empty() {
+            due += self.due_count(&format!("track:cnc:{}", js_slug(&self.progress.role)));
+        }
+        v["due"] = json!(due);
         v
     }
 
@@ -267,33 +271,39 @@ impl App {
         let units = build(spec, &self.langs);
         let t = now();
         let pool: Vec<&Exercise> = units.iter().flat_map(|u| u.exercises.iter()).filter(|e| e.kind != "learn").collect();
-        let mut seen: Vec<(&Exercise, &Card)> =
+        let seen: Vec<(&Exercise, &Card)> =
             pool.iter().filter_map(|e| self.progress.cards.get(&e.id).map(|c| (*e, c))).collect();
-        let mut picked: Vec<&Exercise> = Vec::new();
-        seen.sort_by_key(|(_, c)| c.due);
-        for (e, c) in &seen {
-            if c.due <= t && picked.len() < 8 {
-                picked.push(e);
-            }
-        }
+        let mut rng = Rng::new();
+        // Due cards come first: the most overdue dozen, eight of them at random.
+        let mut due: Vec<&(&Exercise, &Card)> = seen.iter().filter(|(_, c)| c.due <= t).collect();
+        due.sort_by_key(|(_, c)| c.due);
+        due.truncate(12);
+        rng.shuffle(&mut due);
+        let mut picked: Vec<&Exercise> = due.iter().take(8).map(|(e, _)| *e).collect();
         if picked.len() < 8 {
-            seen.sort_by(|a, b| {
-                (a.1.ease, -(a.1.lapses as i64)).partial_cmp(&(b.1.ease, -(b.1.lapses as i64))).unwrap()
-            });
-            for (e, _) in &seen {
-                if picked.len() >= 8 {
-                    break;
-                }
-                if !picked.iter().any(|p| p.id == e.id) {
-                    picked.push(e);
-                }
-            }
+            // Then a weighted random draw (Efraimidis-Spirakis): shaky cards and ones not
+            // seen for a while are likelier, but any learned card can come up, so two
+            // sessions in a row don't repeat the same eight.
+            let mut rest: Vec<(f64, &Exercise)> = seen
+                .iter()
+                .filter(|(e, c)| c.due > t && !picked.iter().any(|p| p.id == e.id))
+                .map(|(e, c)| {
+                    let idle = ((t - (c.due - (c.interval * 86400.0) as i64)) as f64 / 86400.0).clamp(0.0, 7.0);
+                    let w = 1.0 + (2.5 - c.ease).max(0.0) * 2.0 + c.lapses as f64 + idle / 7.0;
+                    (rng.next().powf(1.0 / w), *e)
+                })
+                .collect();
+            rest.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+            picked.extend(rest.into_iter().take(8 - picked.len()).map(|(_, e)| e));
         }
         if picked.is_empty() {
             // Nothing practised yet (e.g. placed ahead): draw from units marked done.
             let done = self.progress.courses.get(lang).map(|c| c.done.clone()).unwrap_or_default();
-            picked = pool.into_iter().filter(|e| done.contains(&e.unit)).take(8).collect();
+            let mut from: Vec<&Exercise> = pool.into_iter().filter(|e| done.contains(&e.unit)).collect();
+            rng.shuffle(&mut from);
+            picked = from.into_iter().take(8).collect();
         }
+        rng.shuffle(&mut picked);
         // Interleave: round-robin across units so neighbouring questions differ.
         let mut by_unit: Vec<Vec<&Exercise>> = vec![Vec::new(); course::UNIT_TITLES.len()];
         for e in picked {
@@ -313,6 +323,41 @@ impl App {
             }
         }
         out
+    }
+}
+
+/// The same slug as `slug()` in static/cnc.js, so track card ids match.
+fn js_slug(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.trim_matches('-').to_string()
+}
+
+/// A small xorshift generator seeded from the clock. Practice only needs variety, not
+/// cryptographic randomness, and this keeps the crate list as it is.
+struct Rng(u64);
+impl Rng {
+    fn new() -> Self {
+        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
+        Rng(n | 1)
+    }
+    fn next(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+    fn shuffle<T>(&mut self, v: &mut [T]) {
+        for i in (1..v.len()).rev() {
+            let j = (self.next() * (i + 1) as f64) as usize;
+            v.swap(i, j.min(i));
+        }
     }
 }
 
@@ -663,6 +708,22 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
             let a = app.lock().unwrap();
             let lang = q.get("lang").cloned().unwrap_or_else(|| a.progress.lang.clone());
             json_reply(req, json!(a.review(&lang)));
+        }
+        (Method::Get, "/api/cards") => {
+            // SRS state for cards the client builds itself (role track cards).
+            let a = app.lock().unwrap();
+            let prefix = q.get("prefix").cloned().unwrap_or_default();
+            if prefix.len() < 3 {
+                return err_reply(req, 400, "Give a card id prefix.");
+            }
+            let m: serde_json::Map<String, Value> = a
+                .progress
+                .cards
+                .iter()
+                .filter(|(k, _)| k.starts_with(&prefix))
+                .map(|(k, c)| (k.clone(), json!({ "due": c.due, "ease": c.ease, "interval": c.interval, "lapses": c.lapses })))
+                .collect();
+            json_reply(req, Value::Object(m))
         }
         (Method::Post, "/api/generate") => {
             let name = input["name"].as_str().unwrap_or("").trim().to_string();

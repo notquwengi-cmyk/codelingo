@@ -33,7 +33,7 @@ The CNC engine adds a kit:
 - Lessons for all 37 CNC roles: a shared core (drawings, measurement, shop math, safety, G-code) plus specialist units, with multiple-choice, numeric, typed and simulator questions. Lessons that rest on gaps in the research are marked.
 - A speeds and feeds calculator.
 
-CNC roles also get a playable role track on the lessons screen: five units (field basics, tools of the role, everyday tasks, safety and quality, and one job from print to measured part) built from the same research, with a source under every fact. They play in the main lesson player, so they use hearts, mastery re-asks and the SRS. Track cards are graded but don't show up in Practice yet.
+CNC roles also get a playable role track on the lessons screen: five units (field basics, tools of the role, everyday tasks, safety and quality, and one job from print to measured part) built from the same research, with a source under every fact. They play in the main lesson player, so they use hearts, mastery re-asks and the SRS. Worked-math questions get new numbers every time (the formula and stated constants stay as sourced), questions come in a new order, and about a third of multiple-choice questions ask you to judge one given answer instead. Practice mixes due track cards in with language cards and draws the rest at random, weighted toward shaky ones, so two sessions in a row differ.
 
 The simulator is for learning. Always prove out a program on a real machine following its manual.
 

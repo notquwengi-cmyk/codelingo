@@ -523,7 +523,7 @@
   // ---------- lessons ----------
   // mode: "lesson" (one unit), "review" (spaced practice), "placement"
   function startSession(mode, exercises, unit = null, track = null) {
-    const items = exercises.map((e) => ({ ...e, bank: e.kind === "parsons" ? shuffleLines(e.lines) : null }));
+    const items = exercises.map((e) => ({ ...e, ...dealOptions(e), bank: e.kind === "parsons" ? shuffleLines(e.lines) : null }));
     A.lesson = {
       mode, unit, track, queue: items.slice(), total: items.length, cleared: 0, graded: 0, firstTry: 0,
       seen: new Set(), mistakes: 0, cur: null, sel: null, placed: [], text: "", hint: false, fb: null, passed: [], start: Date.now(), combo: 0,
@@ -532,6 +532,13 @@
     sfx.whoosh();
     nextItem();
     go("lesson");
+  }
+  // Answer tiles come in a new order every time a question is shown, so position can't be
+  // memorised. Right/Wrong pairs keep their order.
+  function dealOptions(e) {
+    if (e.kind !== "choice" || e.fixed || e.options.length < 3) return {};
+    const order = shuffle(e.options.map((_, i) => i));
+    return { options: order.map((i) => e.options[i]), answer: order.indexOf(e.answer) };
   }
   function shuffleLines(lines) {
     let s = shuffle(lines.map((t, i) => ({ t, i })));
@@ -552,16 +559,40 @@
   }
   // A unit of the role track. Its progress is kept under its own key, apart from the language course.
   function startTrack(u) {
-    const t = roleTrack();
+    // Built fresh each time, so worked-math questions get new numbers and the order changes.
+    const t = roleTrack() && Engine.kits.cnc.trackUnits(A.st.role);
     if (!t || !t.units[u]) return;
     startSession("lesson", t.units[u], u, { key: t.key, title: TRACK[u][0] });
   }
   async function startReview() {
     try {
-      const items = await api(`/api/review?lang=${encodeURIComponent(A.st.lang)}`);
+      const t = roleTrack() && Engine.kits.cnc.trackUnits(A.st.role);
+      const [lang, cards] = await Promise.all([
+        api(`/api/review?lang=${encodeURIComponent(A.st.lang)}`),
+        t ? api(`/api/cards?prefix=${encodeURIComponent(t.key + ":")}`) : {},
+      ]);
+      const track = t ? pickTrack(t, cards, lang.length ? 4 : 8) : [];
+      const items = [];
+      for (let i = 0; i < Math.max(lang.length, track.length); i++) {
+        if (lang[i]) items.push(lang[i]);
+        if (track[i]) items.push(track[i]);
+      }
       if (!items.length) { A.err = "Finish a lesson first, then practice here."; render(); return; }
       startSession("review", items);
     } catch (e) { A.err = e.message; render(); }
+  }
+  // Role track cards for practice: everything due, then a weighted random draw that leans
+  // toward shaky cards and ones not seen for a while, so two sessions in a row differ.
+  function pickTrack(t, cards, n) {
+    const now = Date.now() / 1000;
+    const pool = t.units.flat().filter((e) => e.kind !== "learn" && !e.dep && cards[e.id]);
+    const due = shuffle(pool.filter((e) => cards[e.id].due <= now));
+    const rest = pool.filter((e) => cards[e.id].due > now).map((e) => {
+      const c = cards[e.id], idle = (now - (c.due - c.interval * 86400)) / 86400;
+      const w = 1 + Math.max(0, 2.5 - c.ease) * 2 + c.lapses + Math.min(Math.max(idle, 0), 7) / 7;
+      return { e, k: Math.random() ** (1 / w) };
+    }).sort((a, b) => b.k - a.k).map((x) => x.e);
+    return due.concat(rest).slice(0, n);
   }
   function startPlacement() {
     // One predict-style question per unit; stop counting at the first miss.
@@ -715,7 +746,7 @@
         return tile(i + 1, o, { selected: L.sel === i && !locked, state, data: `data-i="${i}" ${locked ? "disabled" : ""}`, mono: e.mono });
       }).join("");
       body = `${L.mode === "placement" ? `<p class="t-small">Placement check. It stops at your first miss.</p>` : ""}
-        ${ask(e.prompt)}${codeBlock}<div class="options" role="group" aria-label="Answers">${opts}</div>`;
+        ${ask(e.prompt)}${codeBlock}${e.claim ? `<p class="claim t-body"><span class="t-small">Answer given</span>${inlineCode(e.claim)}</p>` : ""}<div class="options" role="group" aria-label="Answers">${opts}</div>`;
     } else if (e.kind === "parsons") {
       const placed = L.placed.map((p, k) => tile(k + 1, e.bank[p].t, { action: "unplace", data: `data-k="${k}" ${locked ? "disabled" : ""}`, mono: true,
         state: locked ? (e.bank[p].t === e.lines[k] ? "correct" : "incorrect") : "" })).join("");

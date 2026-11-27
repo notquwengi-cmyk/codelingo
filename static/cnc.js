@@ -712,7 +712,7 @@ M30
       { k: "num", q: "ISO 2768-1 class m. What is the ± tolerance on a 50 mm length, in mm?", ans: 0.3, tol: 0.001, unit: "mm", why: "Class m gives ±0.3 mm at 50 mm. Class f would give ±0.15." },
       { k: "num", q: "25 H7/g6: what is the largest clearance, in mm?", ans: 0.041, tol: 0.0005, unit: "mm", why: "The fit runs from 0.007 to 0.041 mm clearance." },
       { k: "mc", q: "Which symbol did ASME Y14.5-2018 remove?", a: ["Concentricity", "Flatness", "Position", "Runout"], why: "2018 removed concentricity and symmetry." },
-      { k: "num", q: "Position .010 at MMC on a hole with MMC .490. The hole measures .497. Total allowed position tolerance?", ans: 0.017, tol: 0.0002, unit: "in", why: "Bonus = .497 − .490 = .007. Total = .010 + .007 = .017. Worked from the bonus rule." },
+      { k: "num", g: "mmc", q: "Position .010 at MMC on a hole with MMC .490. The hole measures .497. Total allowed position tolerance?", ans: 0.017, tol: 0.0002, unit: "in", why: "Bonus = .497 − .490 = .007. Total = .010 + .007 = .017. Worked from the bonus rule." },
     ] },
     { id: "c2", title: "Measuring and uncertainty", facts: [
       ["A Mitutoyo digital caliper shows 0.01 mm but is only accurate to ±0.02 mm up to 200 mm. Resolution is not accuracy.", "Mitutoyo"],
@@ -724,8 +724,8 @@ M30
       ["Traceability to NIST is an unbroken chain of calibrations, each with a stated uncertainty. ISO 21920 replaces ISO 4287 and 4288 for surface texture.", "NIST, ISO"],
     ], qs: [
       { k: "mc", q: "A caliper displays 25.43 mm. What does its ±0.02 mm accuracy tell you?", a: ["The true size could be anywhere from 25.41 to 25.45 mm", "The last digit is exact", "It's accurate to 0.01 mm because that's what it shows", "Accuracy only matters above 200 mm"], why: "Resolution (0.01) is what it shows. Accuracy (±0.02) is what it can guarantee." },
-      { k: "num", q: "Micrometer: sleeve 7.5 mm, thimble 0.28 mm, vernier 0.002 mm. Reading?", ans: 7.782, tol: 0.0005, unit: "mm", why: "7.5 + 0.28 + 0.002 = 7.782 mm. Same method as the Starrett example." },
-      { k: "num", q: "Tolerance ±0.04 mm. At a 4:1 TUR, what is the largest measurement uncertainty you can accept?", ans: 0.01, tol: 0.0005, unit: "mm", why: "0.04 / 4 = 0.01 mm. Worked from the 4:1 rule." },
+      { k: "num", g: "mic", q: "Micrometer: sleeve 7.5 mm, thimble 0.28 mm, vernier 0.002 mm. Reading?", ans: 7.782, tol: 0.0005, unit: "mm", why: "7.5 + 0.28 + 0.002 = 7.782 mm. Same method as the Starrett example." },
+      { k: "num", g: "tur", q: "Tolerance ±0.04 mm. At a 4:1 TUR, what is the largest measurement uncertainty you can accept?", ans: 0.01, tol: 0.0005, unit: "mm", why: "0.04 / 4 = 0.01 mm. Worked from the 4:1 rule." },
       { k: "mc", q: "A gage study gives 18% R&R. Verdict?", a: ["Conditionally acceptable", "Acceptable", "Unacceptable", "Can't say without ndc"], why: "10 to 30% is conditional." },
       { k: "num", q: "Reference temperature for length measurement, in °C?", ans: 20, tol: 0, unit: "°C", why: "ISO 1 sets 20 °C." },
     ] },
@@ -738,13 +738,13 @@ M30
       ["Tapping feed = S × pitch. CNMG 120408 is an ISO 1832 insert with a 0.8 mm nose radius (the 08). ISO 1832 has nine symbols, the first seven mandatory.", "ISO 1832"],
       ["AlTiN coating is not for aluminium. PCD dissolves in iron, so it isn't for steel. CBN is for steel harder than about 45 to 50 HRC. Climb milling starts with a thick chip.", "Tooling sources, via the report"],
     ], gap: "The research found no cutting-force (kc) tables, so spindle power and load are not taught or simulated yet.", qs: [
-      { k: "num", q: "600 SFM with a 0.5 in cutter. RPM? (Use 12 × SFM / (π × D).)", ans: 4584, tol: 3, unit: "RPM", why: "12 × 600 / (π × 0.5) = 4584 RPM. Worked from the formula." },
-      { k: "num", q: "4584 RPM, 3 teeth, 0.002 in per tooth. Feed in inches per minute?", ans: 27.5, tol: 0.1, unit: "ipm", why: "4584 × 3 × 0.002 = 27.5 ipm." },
-      { k: "num", q: "Metric: 200 m/min with a 10 mm cutter. RPM?", ans: 6366, tol: 3, unit: "RPM", why: "1000 × 200 / (π × 10) = 6366 RPM." },
-      { k: "num", q: "RCTF at 10% radial stepover?", ans: 1.667, tol: 0.002, unit: "", why: "1 / √(1 − 0.8²) = 1.667." },
-      { k: "num", q: "Carbide, n = 0.25, C = 1500. Tool life at 500 ft/min, in minutes?", ans: 81, tol: 0.5, unit: "min", why: "T = (1500/500)^4 = 81 min. Worked from Taylor's equation." },
-      { k: "num", q: "Feed 0.2 mm/rev, nose radius 0.8 mm. Rmax in µm?", ans: 6.25, tol: 0.01, unit: "µm", why: "0.2² / (8 × 0.8) = 0.00625 mm = 6.25 µm." },
-      { k: "num", q: "Tapping M8 × 1.25 at S100. Feed in mm/min?", ans: 125, tol: 0, unit: "mm/min", why: "F = S × pitch = 100 × 1.25 = 125." },
+      { k: "num", g: "rpmIn", q: "600 SFM with a 0.5 in cutter. RPM? (Use 12 × SFM / (π × D).)", ans: 4584, tol: 3, unit: "RPM", why: "12 × 600 / (π × 0.5) = 4584 RPM. Worked from the formula." },
+      { k: "num", g: "ipm", q: "4584 RPM, 3 teeth, 0.002 in per tooth. Feed in inches per minute?", ans: 27.5, tol: 0.1, unit: "ipm", why: "4584 × 3 × 0.002 = 27.5 ipm." },
+      { k: "num", g: "rpmMm", q: "Metric: 200 m/min with a 10 mm cutter. RPM?", ans: 6366, tol: 3, unit: "RPM", why: "1000 × 200 / (π × 10) = 6366 RPM." },
+      { k: "num", g: "rctf", q: "RCTF at 10% radial stepover?", ans: 1.667, tol: 0.002, unit: "", why: "1 / √(1 − 0.8²) = 1.667." },
+      { k: "num", g: "taylor", q: "Carbide, n = 0.25, C = 1500. Tool life at 500 ft/min, in minutes?", ans: 81, tol: 0.5, unit: "min", why: "T = (1500/500)^4 = 81 min. Worked from Taylor's equation." },
+      { k: "num", g: "rmax", q: "Feed 0.2 mm/rev, nose radius 0.8 mm. Rmax in µm?", ans: 6.25, tol: 0.01, unit: "µm", why: "0.2² / (8 × 0.8) = 0.00625 mm = 6.25 µm." },
+      { k: "num", g: "tapM", q: "Tapping M8 × 1.25 at S100. Feed in mm/min?", ans: 125, tol: 0, unit: "mm/min", why: "F = S × pitch = 100 × 1.25 = 125." },
       { k: "mc", q: "Which pairing is wrong?", a: ["PCD for cutting steel", "CBN for hardened steel", "Uncoated carbide for aluminium", "AlTiN for steel"], why: "PCD dissolves in iron." },
     ] },
     { id: "c4", title: "Safety at the machine", facts: [
@@ -770,7 +770,7 @@ M30
       ["On the Fanuc 0i-F lathe, parameter 3401 bits 6 and 7 select G-code system A, B or C, and the same G number can mean different things. Haas lathes match system A.", "Fanuc 0i-F lathe manual"],
     ], qs: [
       { k: "mc", q: "Which letter is rotation about the X axis?", a: ["A", "B", "C", "U"], why: "A, B and C rotate about X, Y and Z." },
-      { k: "num", q: "A Fanuc lathe tool sits at X2.0. How far is the tip from the centreline, in inches?", ans: 1, tol: 0, unit: "in", why: "X is a diameter, so the tip is 1.0 from the centre." },
+      { k: "num", g: "xRad", q: "A Fanuc lathe tool sits at X2.0. How far is the tip from the centreline, in inches?", ans: 1, tol: 0, unit: "in", why: "X is a diameter, so the tip is 1.0 from the centre." },
       { k: "type", q: "Write the code that cancels cutter compensation.", ans: ["G40"], why: "G40 cancels G41 and G42." },
       { k: "type", q: "Write the line that applies tool length offset 1, moves to Z1. and turns the coolant on.", ans: ["G43 H01 Z1. M08"], why: "G43 H01 picks up the length, Z1. is the move, M08 is coolant." },
       { k: "mc", q: "On a system A lathe, what is G90?", a: ["The OD turning cycle", "Absolute positioning", "Feed per minute", "Coordinate setting"], why: "In system A, G90 is the OD cycle and U/W give incremental moves. In system B, G90 is absolute." },
@@ -785,7 +785,7 @@ M30
       ["Lathe X is a diameter, so a part 0.002 in oversize on diameter needs the X wear offset moved by 0.002, not 0.001.", "Worked from the X-is-diameter rule"],
       ["On a Haas, M00 stops the program and also the spindle and coolant. In LinuxCNC, M0 only pauses.", "Haas, LinuxCNC"],
     ], qs: [
-      { k: "num", q: "A turned diameter measures 0.003 in oversize. By how much do you change the X wear offset? (Sign matters.)", ans: -0.003, tol: 0.00001, unit: "in", why: "X is a diameter, so the full 0.003 comes off. Worked from the X-is-diameter rule." },
+      { k: "num", g: "wearX", q: "A turned diameter measures 0.003 in oversize. By how much do you change the X wear offset? (Sign matters.)", ans: -0.003, tol: 0.00001, unit: "in", why: "X is a diameter, so the full 0.003 comes off. Worked from the X-is-diameter rule." },
       { k: "mc", q: "What does M00 do on a Haas?", a: ["Stops the program, the spindle and the coolant", "Only pauses; the spindle keeps turning", "Ends the program and rewinds", "Nothing unless optional stop is on"], why: "Haas M00 stops the spindle and coolant too. LinuxCNC M0 only pauses." },
     ] },
     setup: { title: "Setting up a job", gap: "No standard separates a Setup Technician from a Setup Machinist, and prove-out steps have no primary source yet.", facts: [
@@ -804,7 +804,7 @@ M30
     ], qs: [
       { k: "sim", q: "Drill holes at X1 Y1 and X2 Y1 to Z-0.5 with G81, R0.1, F5, returning to R between holes. Spindle S2000 M03. Start from the line given.", cfg: MILL_Q, start: "G20 G17 G40 G49 G80 G90 G94\nG00 X1. Y1. S2000 M03\nZ1.\n", goal: (r) => { const h = (x, y) => r.holes.some((o) => near(o.x, x) && near(o.y, y) && near(o.z, -0.5)); return h(1, 1) && h(2, 1) ? null : "Both holes need to reach Z-0.5 at X1 Y1 and X2 Y1."; }, why: "G99 G81 X1. Y1. Z-0.5 R0.1 F5. / X2. / G80" },
       { k: "mc", q: "Moving between holes over a clamp. Which return code keeps you above it?", a: ["G98, back to the initial Z", "G99, back to R", "G80", "G91"], why: "G98 returns to where the cycle started, usually above the clamps." },
-      { k: "num", q: "Tapping with a 1.0 mm pitch at S500 in per-minute mode. F in mm/min?", ans: 500, tol: 0, unit: "mm/min", why: "F = S × pitch." },
+      { k: "num", g: "tapP", q: "Tapping with a 1.0 mm pitch at S500 in per-minute mode. F in mm/min?", ans: 500, tol: 0, unit: "mm/min", why: "F = S × pitch." },
     ] },
     turn: { title: "Turning cycles and CSS", facts: [
       ["Fanuc G71 rough turning takes two blocks: G71 U(depth) R(retract), then G71 P Q U W F. Haas uses one: G71 P Q U W D F. Haas G70 to G73 need N numbers.", "Fanuc 0i-F, Haas"],
@@ -812,9 +812,9 @@ M30
       ["G96 holds surface speed, so RPM rises as the diameter shrinks. Clamp it with G50 S (system A, Haas) or G92 S (B, C).", "Fanuc 0i-F, Haas"],
       ["The 08 in CNMG 120408 is a 0.8 mm nose radius. Finish: Rmax = f² / (8r).", "ISO 1832, USPTO 6733365"],
     ], qs: [
-      { k: "num", q: "G96 S500 (SFM) at a 2.0 in diameter. RPM?", ans: 955, tol: 1, unit: "RPM", why: "12 × 500 / (π × 2) = 955." },
+      { k: "num", g: "g96", q: "G96 S500 (SFM) at a 2.0 in diameter. RPM?", ans: 955, tol: 1, unit: "RPM", why: "12 × 500 / (π × 2) = 955." },
       { k: "sim", q: "System A lathe at X2.1 Z0.1. Turn the diameter to X1.0 from Z0.1 to Z-1.0 with one G90 cycle at F0.01. The spindle is already on.", cfg: LATHE_Q, start: "G18 G20 G40 G97 G99\nS1000 M03\nG00 X2.1 Z0.1\n", goal: (r) => (visits(r, [-1, 0.5]) ? null : "No cut reaches X1.0 at Z-1.0."), why: "G90 X1.0 Z-1.0 F0.01" },
-      { k: "num", q: "Feed 0.1 mm/rev, nose radius 0.4 mm. Rmax in µm?", ans: 3.125, tol: 0.005, unit: "µm", why: "0.1² / (8 × 0.4) = 0.003125 mm. Worked from the formula." },
+      { k: "num", g: "rmax", q: "Feed 0.1 mm/rev, nose radius 0.4 mm. Rmax in µm?", ans: 3.125, tol: 0.005, unit: "µm", why: "0.1² / (8 × 0.4) = 0.003125 mm. Worked from the formula." },
     ] },
     cam: { title: "CAM, posts and dialects", facts: [
       ["A post-processor converts the CAM system's cutter-location data into code for one specific control.", SRC.rep],
@@ -862,7 +862,7 @@ M30
       ["Published punch-to-die clearance is about 20% of thickness per side for mild steel, 15% for aluminium and brass and 25% for stainless. Shop practice is often 10%. Treat it as a range and check the source you work to.", "Sources disagree, via the report"],
       ["Tool and die makers (O*NET 51-4111): apprenticeships are 8,000 hours in Massachusetts and 10,000 hours in Washington.", "State apprenticeship standards"],
     ], qs: [
-      { k: "num", q: "Using the 10% shop rule, what's the per-side clearance for 2 mm mild steel, in mm?", ans: 0.2, tol: 0.001, unit: "mm", why: "10% × 2 mm = 0.2 mm per side. The 20% figure would give 0.4." },
+      { k: "num", g: "clear", q: "Using the 10% shop rule, what's the per-side clearance for 2 mm mild steel, in mm?", ans: 0.2, tol: 0.001, unit: "mm", why: "10% × 2 mm = 0.2 mm per side. The 20% figure would give 0.4." },
       { k: "mc", q: "Which needs the most clearance in the published figures?", a: ["Stainless steel", "Aluminium", "Brass", "Mild steel"], why: "About 25% per side." },
     ] },
     fix: { title: "Fixtures and location", facts: [
@@ -883,7 +883,7 @@ M30
       ["SMED splits setup into internal steps (machine stopped) and external steps (machine running), aiming for under 10 minutes.", SRC.rep],
       ["TWI Job Instruction teaches a job in four steps: prepare the worker, present the operation, try out performance, follow up.", "TWI Job Instruction"],
     ], qs: [
-      { k: "num", q: "Availability 0.80, performance 0.90, quality 0.95. OEE in %?", ans: 68.4, tol: 0.1, unit: "%", why: "0.8 × 0.9 × 0.95 = 0.684." },
+      { k: "num", g: "oee", q: "Availability 0.80, performance 0.90, quality 0.95. OEE in %?", ans: 68.4, tol: 0.1, unit: "%", why: "0.8 × 0.9 × 0.95 = 0.684." },
       { k: "mc", q: "In SMED, an external setup step is done...", a: ["While the machine is still running", "Only by maintenance", "After the first part", "With the machine locked out"], why: "Moving steps to external is the whole idea." },
     ] },
     plan: { title: "Process planning", facts: [
@@ -914,8 +914,8 @@ M30
       ["Calibration technologists and technicians (O*NET 17-3028) earn a median $67,820.", SRC.onet],
       ["Gauge blocks: ISO 3650 grades K, 0, 1, 2. Reference temperature 20 °C.", "ISO 3650, ISO 1"],
     ], qs: [
-      { k: "num", q: "Components 0.006 and 0.008 (independent). uc?", ans: 0.01, tol: 0.0001, unit: "", why: "√(0.006² + 0.008²) = 0.010." },
-      { k: "num", q: "uc 0.004, k = 2. Expanded uncertainty U?", ans: 0.008, tol: 0.0001, unit: "", why: "U = k × uc." },
+      { k: "num", g: "rss", q: "Components 0.006 and 0.008 (independent). uc?", ans: 0.01, tol: 0.0001, unit: "", why: "√(0.006² + 0.008²) = 0.010." },
+      { k: "num", g: "expU", q: "uc 0.004, k = 2. Expanded uncertainty U?", ans: 0.008, tol: 0.0001, unit: "", why: "U = k × uc." },
     ] },
     cmm: { title: "CMM programming", facts: [
       ["Qualify the probe on a reference sphere, then align the part 3-2-1 before measuring. DMIS 5.3 is the neutral CMM language.", SRC.rep],
@@ -974,11 +974,11 @@ M30
     ["CNC Programmer", "51-9162", "CAM, post-processors and controller dialects", ["cam", "mill", "turn"], "prog",
       { k: "mc", q: "You post a lathe program for system A and run it on a system B control. What happens to G90?", a: ["It becomes absolute mode instead of the OD cycle", "Nothing, G codes are universal", "It becomes inch mode", "It becomes feed per minute"], why: "Same number, different meaning." }],
     ["CNC Applications Engineer", null, "Cycle-time studies, runoffs and customer training; job postings mention 25 to 50% travel", ["cam", "lean"], "eng",
-      { k: "num", q: "A 90 mm cut at 450 mm/min. Cut time in minutes?", ans: 0.2, tol: 0.001, unit: "min", why: "Tc = length / feed = 90 / 450." }],
+      { k: "num", g: "cutTime", q: "A 90 mm cut at 450 mm/min. Cut time in minutes?", ans: 0.2, tol: 0.001, unit: "min", why: "Tc = length / feed = 90 / 450." }],
     ["CNC Manufacturing Engineer", "17-2112.03", "Process planning, FMEA and control plans", ["plan", "lean", "stats"], "eng",
       { k: "mc", q: "Which date did the AIAG Control Plan 1st edition take effect?", a: ["1 March 2024", "1 January 2019", "1 June 2021", "1 March 2026"], why: "1 March 2024." }],
     ["CNC Process Engineer", "17-2112", "Capability studies and DMAIC", ["stats", "lean"], "eng",
-      { k: "num", q: "USL 10.05, LSL 9.95, mean 10.01, s 0.01. Cpk?", ans: 1.333, tol: 0.002, unit: "", why: "min(0.04, 0.06) / 0.03 = 1.33." }],
+      { k: "num", g: "cpk", q: "USL 10.05, LSL 9.95, mean 10.01, s 0.01. Cpk?", ans: 1.333, tol: 0.002, unit: "", why: "min(0.04, 0.06) / 0.03 = 1.33." }],
     ["CNC Production Engineer", null, "Throughput and OEE (inferred, not sourced)", ["lean"], "eng",
       { k: "mc", q: "Where do most plants' OEE figures land?", a: ["Around 60%", "Around 85%", "Around 99%", "Around 30%"], why: "85% is the world-class benchmark; most plants are near 60%." }, "The research found no sourced duties for Production Engineer. This lesson teaches the closest sourced skills."],
     ["CNC Maintenance Technician", "49-9041", "PM intervals, ballbar tests and lockout/tagout", ["maint"], null,
@@ -988,7 +988,7 @@ M30
     ["CNC Turning Specialist", "51-4041", "G71, G70 and G76 cycles, CSS and inserts", ["turn"], "mach",
       { k: "sim", q: "System A lathe: clamp the spindle at 3000 RPM, then start constant surface speed at 400 SFM clockwise.", cfg: LATHE_Q, start: "G18 G20 G40 G99\n", goal: (r) => (r.final.clamp === 3000 && r.final.css && r.final.spindle === 3 && r.final.S === 400 ? null : "Need G50 S3000, then G96 S400 M03."), why: "G50 S3000 / G96 S400 M03" }],
     ["CNC Milling Specialist", "51-4041", "Canned cycles, cutter comp and chip thinning", ["mill"], "mach",
-      { k: "num", q: "RCTF at 25% radial stepover?", ans: 1.155, tol: 0.002, unit: "", why: "1 / √(1 − 0.5²) = 1.155." }],
+      { k: "num", g: "rctf", q: "RCTF at 25% radial stepover?", ans: 1.155, tol: 0.002, unit: "", why: "1 / √(1 − 0.5²) = 1.155." }],
     ["CNC Lathe Operator", "51-9161", "Turret T-word offsets and diameter X", ["ops", "turn"], "op",
       { k: "type", q: "Write the T word for turret station 3 with offset 3.", ans: ["T0303"], why: "Tool and offset together." }],
     ["CNC Grinding Specialist", "51-4041", "Wheel marking and centerless setup", ["grind"], "mach",
@@ -1004,9 +1004,9 @@ M30
     ["Die-Sinking EDM Technician", "51-4111", "Electrode design and wear", ["edm", "die"], "tool",
       { k: "mc", q: "Sinker EDM runs in...", a: ["Oil", "Deionized water", "Air", "Coolant mist"], why: "Wire uses deionized water; sinker uses oil." }],
     ["Manual Machinist", "51-4041", "Manual lathe and mill, layout and benchwork", ["turn", "mill"], "mach",
-      { k: "num", q: "HSS drill, 100 SFM, 0.5 in diameter. RPM?", ans: 764, tol: 1, unit: "RPM", why: "12 × 100 / (π × 0.5) = 764." }],
+      { k: "num", g: "rpmDrill", q: "HSS drill, 100 SFM, 0.5 in diameter. RPM?", ans: 764, tol: 1, unit: "RPM", why: "12 × 100 / (π × 0.5) = 764." }],
     ["Precision Machinist", "51-4041", "Tight tolerances and deeper metrology", ["cal", "stats"], "mach",
-      { k: "num", q: "Tolerance ±0.01 mm at 4:1 TUR. Largest acceptable uncertainty, in mm?", ans: 0.0025, tol: 0.0001, unit: "mm", why: "0.01 / 4." }],
+      { k: "num", g: "tur", q: "Tolerance ±0.01 mm at 4:1 TUR. Largest acceptable uncertainty, in mm?", ans: 0.0025, tol: 0.0001, unit: "mm", why: "0.01 / 4." }],
     ["Toolmaker", "51-4111", "Fixtures, gauges and hardened steel", ["fix", "die"], "tool",
       { k: "mc", q: "Which insert grade family suits steel above about 50 HRC?", a: ["CBN", "PCD", "Uncoated HSS", "AlTiN-coated for aluminium"], why: "CBN for hardened steel; PCD dissolves in iron." }],
     ["Tool and Die Maker", "51-4111", "Die clearance and punch and die sets", ["die", "fix"], "tool",
@@ -1016,7 +1016,7 @@ M30
     ["Mold Maker", "51-4111", "Sprue, runner, gate, core and cavity, ejection", ["mold", "edm"], "tool",
       { k: "mc", q: "Which part of a mold controls where plastic enters the cavity?", a: ["The gate", "The sprue", "The ejector pin", "The core"], why: "The gate is the cavity's entry." }],
     ["Production Machinist", "51-4041", "Cycle time, tool life and SPC at the machine", ["lean", "stats"], "mach",
-      { k: "num", q: "Carbide, n = 0.25, C = 1500. Tool life at 600 ft/min, in minutes?", ans: 39, tol: 0.5, unit: "min", why: "(1500/600)^4 = 39 min. A 20% speed-up halves the life." }],
+      { k: "num", g: "taylor", q: "Carbide, n = 0.25, C = 1500. Tool life at 600 ft/min, in minutes?", ans: 39, tol: 0.5, unit: "min", why: "(1500/600)^4 = 39 min. A 20% speed-up halves the life." }],
     ["Prototype Machinist", "51-4041", "One-off setups", ["setup", "mill"], "mach",
       { k: "sim", q: "On the mill, starting above X0 Y0 at Z0.1 with the spindle on: feed to Z-0.1 at F10 and cut a 1 in square, X0 Y0 to X1 Y0 to X1 Y1 to X0 Y1 and back.", cfg: MILL_Q, start: "G20 G17 G40 G49 G80 G90 G94\nG00 X0. Y0. S2000 M03\nZ0.1\n", goal: (r) => ([[1, 0], [1, 1], [0, 1]].every(([x, y]) => visits(r, [x, y, -0.1])) ? null : "The path must reach X1 Y0, X1 Y1 and X0 Y1 at Z-0.1."), why: "G01 Z-0.1 F10. / X1. / Y1. / X0. / Y0." }, "The research found no sourced duties for Prototype Machinist. This lesson teaches the closest sourced skills."],
     ["Manufacturing Technician", null, "Undefined; treated as a generalist", ["ops", "lean"], null,
@@ -1028,7 +1028,7 @@ M30
     ["Manufacturing Manager", "11-3051", "Budgets, OEE and lean", ["lean", "lead"], "eng",
       { k: "mc", q: "OEE is...", a: ["Availability × Performance × Quality", "Output ÷ hours", "Uptime ÷ planned time", "Good parts ÷ all parts"], why: "Three factors multiplied." }],
     ["Machine Shop Manager", "11-3051", "Quoting, capacity and staffing", ["lean", "lead"], "eng",
-      { k: "num", q: "Quoting a 300 mm cut at 150 mm/min. Cut time in minutes?", ans: 2, tol: 0, unit: "min", why: "Tc = 300 / 150." }],
+      { k: "num", g: "cutTime", q: "Quoting a 300 mm cut at 150 mm/min. Cut time in minutes?", ans: 2, tol: 0, unit: "min", why: "Tc = 300 / 150." }],
     ["Metrology Technician", "17-3028", "Calibration, uncertainty and traceability", ["cal"], "qual",
       { k: "mc", q: "Traceability to NIST means...", a: ["An unbroken chain of calibrations, each with stated uncertainty", "The gauge was made in the US", "The gauge was checked once", "The reading is exact"], why: "Unbroken chain with uncertainties." }],
     ["CMM Programmer", null, "Probe qualification and DMIS", ["cmm", "cal"], "qual",
@@ -1068,6 +1068,68 @@ M30
     return list;
   }
 
+  // ---------- fresh numbers ----------
+  // A worked-math question tagged with g gets new inputs each time it is built. Only the
+  // inputs change: the formula, any stated constants (Taylor's n and C, the 4:1 rule, the
+  // 10% clearance rule) and the ISO coarse pitches stay as the source gives them. Questions
+  // that read a table (ISO 2768, fits) keep their numbers, because a new size needs a new
+  // table row.
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const int = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+  const fx = (n, dp = 3) => String(+(+n).toFixed(dp));
+  const ins = (n) => n.toFixed(3).replace(/^0/, "");
+  const rpm = (k, v, d) => Math.round((k * v) / (Math.PI * d));
+  const GEN = {
+    rpmIn() { const v = pick([300, 400, 500, 600, 700, 800]), d = pick([0.25, 0.375, 0.5, 0.75, 1]), a = rpm(12, v, d);
+      return { q: `${v} SFM with a ${d} in cutter. RPM? (Use 12 × SFM / (π × D).)`, ans: a, tol: 3, why: `12 × ${v} / (π × ${d}) = ${a} RPM. Worked from the formula.` }; },
+    g96() { const v = pick([300, 400, 500, 600]), d = pick([1, 1.5, 2, 2.5, 3, 4]), a = rpm(12, v, d);
+      return { q: `G96 S${v} (SFM) at a ${d.toFixed(1)} in diameter. RPM?`, ans: a, tol: 1, why: `12 × ${v} / (π × ${d}) = ${a}.` }; },
+    rpmDrill() { const d = pick([0.25, 0.375, 0.5, 0.625, 0.75]), a = rpm(12, 100, d);
+      return { q: `HSS drill, 100 SFM, ${d} in diameter. RPM?`, ans: a, tol: 1, why: `12 × 100 / (π × ${d}) = ${a}.` }; },
+    rpmMm() { const v = pick([100, 150, 200, 250, 300]), d = pick([6, 8, 10, 12, 16, 20]), a = rpm(1000, v, d);
+      return { q: `Metric: ${v} m/min with a ${d} mm cutter. RPM?`, ans: a, tol: 3, why: `1000 × ${v} / (π × ${d}) = ${a} RPM.` }; },
+    ipm() { const n = pick([2000, 2500, 3000, 3500, 4000, 4500, 5000]), z = pick([2, 3, 4]), f = pick([0.001, 0.0015, 0.002, 0.003]), a = n * z * f;
+      return { q: `${n} RPM, ${z} teeth, ${f} in per tooth. Feed in inches per minute?`, ans: +a.toFixed(2), tol: 0.1, why: `${n} × ${z} × ${f} = ${fx(a, 2)} ipm.` }; },
+    rctf() { const p = pick([5, 10, 15, 20, 25, 30, 40]), x = 1 - (2 * p) / 100, a = 1 / Math.sqrt(1 - x * x);
+      return { q: `RCTF at ${p}% radial stepover?`, ans: +a.toFixed(3), tol: 0.002, why: `1 / √(1 − ${fx(x, 2)}²) = ${fx(a, 3)}.` }; },
+    taylor() { const v = pick([300, 375, 500, 600, 750]), a = (1500 / v) ** 4;
+      return { q: `Carbide, n = 0.25, C = 1500. Tool life at ${v} ft/min, in minutes?`, ans: +a.toFixed(1), tol: 0.5, why: `T = (1500/${v})^4 = ${fx(a, 1)} min. Worked from Taylor's equation.` }; },
+    rmax() { const f = pick([0.05, 0.1, 0.15, 0.2, 0.25, 0.3]), r = pick([0.2, 0.4, 0.8, 1.2]), a = ((f * f) / (8 * r)) * 1000;
+      return { q: `Feed ${f} mm/rev, nose radius ${r} mm. Rmax in µm?`, ans: +a.toFixed(3), tol: Math.max(0.005, +(a * 0.002).toFixed(3)), why: `${f}² / (8 × ${r}) = ${fx(a / 1000, 6)} mm = ${fx(a, 3)} µm.` }; },
+    tapM() { const [m, p] = pick([[3, 0.5], [4, 0.7], [5, 0.8], [6, 1], [8, 1.25], [10, 1.5], [12, 1.75]]), s = pick([100, 200, 250, 300, 400, 500]), a = +(s * p).toFixed(2);
+      return { q: `Tapping M${m} × ${p} at S${s}. Feed in mm/min?`, ans: a, tol: 0.01, why: `F = S × pitch = ${s} × ${p} = ${a}.` }; },
+    tapP() { const p = pick([0.5, 0.7, 0.8, 1, 1.25, 1.5, 2]), s = pick([200, 300, 400, 500, 600, 800]), a = +(s * p).toFixed(2);
+      return { q: `Tapping with a ${p} mm pitch at S${s} in per-minute mode. F in mm/min?`, ans: a, tol: 0.01, why: `F = S × pitch = ${s} × ${p} = ${a}.` }; },
+    cutTime(q) { const L = pick([60, 90, 120, 150, 200, 240, 300, 360, 450]), F = pick([100, 120, 150, 180, 200, 240, 300, 450, 600]), a = L / F;
+      return { q: `${/^Quoting/.test(q.q) ? "Quoting a" : "A"} ${L} mm cut at ${F} mm/min. Cut time in minutes?`, ans: +a.toFixed(2), tol: 0.01, why: `Tc = length / feed = ${L} / ${F} = ${fx(a, 2)} min.` }; },
+    tur() { const t = pick([0.01, 0.02, 0.04, 0.05, 0.08, 0.1, 0.2]), a = t / 4;
+      return { q: `Tolerance ±${t} mm at a 4:1 TUR. Largest acceptable uncertainty, in mm?`, ans: +a.toFixed(4), tol: 0.0001, why: `${t} / 4 = ${fx(a, 4)} mm. Worked from the 4:1 rule.` }; },
+    mic() { const sl = int(2, 49) / 2, th = int(0, 49) / 100, ve = int(0, 9) / 1000, a = sl + th + ve;
+      return { q: `Micrometer: sleeve ${sl.toFixed(1)} mm, thimble ${th.toFixed(2)} mm, vernier ${ve.toFixed(3)} mm. Reading?`, ans: +a.toFixed(3), tol: 0.0005,
+        why: `${sl.toFixed(1)} + ${th.toFixed(2)} + ${ve.toFixed(3)} = ${a.toFixed(3)} mm. Same method as the Starrett example.` }; },
+    mmc() { const pos = pick([0.005, 0.01, 0.014, 0.02]), m = pick([0.25, 0.375, 0.49, 0.5, 0.625]), b = int(1, 9) / 1000;
+      return { q: `Position ${ins(pos)} at MMC on a hole with MMC ${ins(m)}. The hole measures ${ins(m + b)}. Total allowed position tolerance?`, ans: +(pos + b).toFixed(3), tol: 0.0002,
+        why: `Bonus = ${ins(m + b)} − ${ins(m)} = ${ins(b)}. Total = ${ins(pos)} + ${ins(b)} = ${ins(pos + b)}. Worked from the bonus rule.` }; },
+    xRad() { const x = pick([1, 1.5, 2, 2.5, 3, 4, 5]);
+      return { q: `A Fanuc lathe tool sits at X${x.toFixed(1)}. How far is the tip from the centreline, in inches?`, ans: x / 2, tol: 0.0001, why: `X is a diameter, so the tip is ${fx(x / 2, 2)} from the centre.` }; },
+    wearX() { const d = int(1, 6) / 1000, over = Math.random() < 0.5;
+      return { q: `A turned diameter measures ${d.toFixed(3)} in ${over ? "oversize" : "undersize"}. By how much do you change the X wear offset? (Sign matters.)`, ans: over ? -d : d, tol: 0.00001,
+        why: `X is a diameter, so the full ${d.toFixed(3)} ${over ? "comes off" : "goes back on"}. Worked from the X-is-diameter rule.` }; },
+    cpk() { const mean = pick([9.97, 9.98, 9.99, 10, 10.01, 10.02, 10.03]), s = pick([0.005, 0.01, 0.015, 0.02]), up = 10.05 - mean, lo = mean - 9.95, a = Math.min(up, lo) / (3 * s);
+      return { q: `USL 10.05, LSL 9.95, mean ${mean.toFixed(2)}, s ${s}. Cpk?`, ans: +a.toFixed(3), tol: 0.002, why: `min(${up.toFixed(2)}, ${lo.toFixed(2)}) / ${fx(3 * s, 3)} = ${fx(a, 3)}.` }; },
+    oee() { const av = pick([0.75, 0.8, 0.85, 0.9, 0.95]), pf = pick([0.8, 0.85, 0.9, 0.95]), ql = pick([0.9, 0.95, 0.98, 0.99]), a = av * pf * ql * 100;
+      return { q: `Availability ${av.toFixed(2)}, performance ${pf.toFixed(2)}, quality ${ql.toFixed(2)}. OEE in %?`, ans: +a.toFixed(1), tol: 0.1, why: `${av} × ${pf} × ${ql} = ${fx(a / 100, 4)}.` }; },
+    rss() { const [x, y] = pick([[0.003, 0.004], [0.006, 0.008], [0.005, 0.012], [0.008, 0.015], [0.002, 0.005], [0.004, 0.007]]), a = Math.hypot(x, y);
+      return { q: `Components ${x} and ${y} (independent). uc?`, ans: +a.toFixed(4), tol: 0.0001, why: `√(${x}² + ${y}²) = ${fx(a, 4)}.` }; },
+    expU() { const u = int(2, 9) / 1000;
+      return { q: `uc ${u}, k = 2. Expanded uncertainty U?`, ans: +(2 * u).toFixed(3), tol: 0.0001, why: `U = k × uc = 2 × ${u} = ${fx(2 * u, 3)}.` }; },
+    clear() { const t = pick([1, 1.5, 2, 3, 4, 5]), a = +(t * 0.1).toFixed(2);
+      return { q: `Using the 10% shop rule, what's the per-side clearance for ${t} mm mild steel, in mm?`, ans: a, tol: 0.001, why: `10% × ${t} mm = ${a} mm per side.` }; },
+  };
+  const fresh = (q) => (q.g && GEN[q.g] ? { ...q, ...GEN[q.g](q) } : q);
+  // A small stable hash, so each role gets its own picks that stay put between visits.
+  const hash = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+
   // ---------- role track ----------
   // The five units on the lessons screen, built from the same facts and questions as the kit
   // so nothing new is claimed. They play in the main lesson player: facts become worked
@@ -1090,7 +1152,16 @@ M30
           out.push({ id: id(), kind: "learn", prompt: p.title, points: two.map(([t, s]) => ({ t, s })), explain: "" });
         }
         if (p.gap) out.push({ id: id(), kind: "learn", gap: true, prompt: `Not taught yet: ${p.title.toLowerCase()}`, explain: p.gap });
-        for (const q of p.qs) { const e = convert(q, id); if (e) out.push(e); }
+        // Ids are given in source order, so a card's SRS history follows its question,
+        // then the questions are dealt in a new order each time.
+        // A "Same numbers" question stays right after the one it leans on.
+        const groups = [];
+        for (const q of p.qs) {
+          const e = convert(q, id);
+          if (!e) continue;
+          if (/^Same /.test(q.q) && groups.length) groups[groups.length - 1].push({ ...e, dep: true }); else groups.push([e]);
+        }
+        out.push(...shuffle(groups).flat());
       }
       for (const q of extra) { const e = convert(q, id, q.step); if (e) out.push(e); }
       return out;
@@ -1099,7 +1170,9 @@ M30
     // Step 5 runs one job in shop order and reuses a question from each core unit, then the
     // role's own question. It is review in a sequence, not a new duty list: the research
     // has no sourced day-to-day duties for several roles.
-    const firstQ = (u) => core[u].qs.find((q) => q.k !== "sim");
+    // Each role gets its own question per step (a stable pick), and worked-math ones get
+    // fresh numbers, so this unit isn't a replay of the earlier ones.
+    const firstQ = (u) => { const c = core[u].qs.filter((q) => q.k !== "sim"); return c[hash(role + u) % c.length]; };
     const steps = [["c1", "The print"], ["c5", "Set the machine"], ["c3", "Work out the cut"], ["c4", "Run it safely"], ["c2", "Measure the part"]]
       .map(([u, s]) => ({ ...firstQ(u), step: s }));
     const job = { title: "One job, start to finish", facts: [
@@ -1116,7 +1189,16 @@ M30
   }
   function convert(q, id, step) {
     if (!q || q.k === "sim") return null;
+    q = fresh(q);
     const prompt = step ? `${step}. ${q.q}` : q.q;
+    // About a third of the time a multiple-choice question comes as one answer to judge,
+    // right or wrong, so the same fact gets asked a second way.
+    if (q.k === "mc" && Math.random() < 0.35) {
+      const shown = Math.random() < 0.5 ? q.a[0] : pick(q.a.slice(1));
+      const right = shown === q.a[0];
+      return { id: id(), kind: "choice", fixed: true, prompt, claim: shown, options: ["Right", "Wrong"], answer: right ? 0 : 1,
+        explain: right ? q.why : `The answer is "${q.a[0]}". ${q.why}` };
+    }
     if (q.k === "mc") {
       const options = shuffle(q.a);
       return { id: id(), kind: "choice", prompt, options, answer: options.indexOf(q.a[0]), explain: q.why };
