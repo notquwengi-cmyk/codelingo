@@ -235,7 +235,7 @@
     if (A.view === "engine") mountEngine();
     // A new screen enters from where it came from: forward from the right, back (and home)
     // from the left, results grow in place. Re-renders of the same screen don't move.
-    const key = A.view === "onboard" ? `ob${A.obStep}` : A.view === "lesson" ? `l${A.lesson?.step}` : A.view;
+    const key = A.view === "onboard" ? `ob${A.obStep}` : A.view === "track" ? `tr${A.trackStep}` : A.view === "lesson" ? `l${A.lesson?.step}` : A.view;
     if (key !== lastKey) {
       const cls = A.dir === "back" || A.view === "path" ? "fx-enter-back" : RESULT_VIEWS.includes(A.view) ? "fx-enter-pop" : "fx-enter";
       root.querySelectorAll(".screen").forEach((s) => vfx.play(s, cls));
@@ -259,6 +259,7 @@
   // ---------- onboarding ----------
   const MOTIVES = [
     ["career", "For work"],
+    ["switch", "To change careers"],
     ["school", "For school"],
     ["build", "To build something of my own"],
     ["fun", "Because it's fun"],
@@ -269,6 +270,29 @@
   const WORDS = ["zero", "one", "two", "three", "four", "five"];
   const lessonsFor = (xp) => { const n = Math.max(1, Math.round(xp / 10)); return n === 1 ? "one lesson" : `${WORDS[n] || n} lessons`; };
   const langName = () => A.course?.lang?.name || A.langs.find((l) => l.id === A.ob.lang)?.name || "your language";
+  const FIELD_LEVELS = [
+    ["none", "I'm new to it", "No work or study in it yet"],
+    ["study", "I'm studying it", "At school, college or in an apprenticeship"],
+    ["work", "I work in it", "To learn another role or fill gaps"],
+  ];
+  // The shape of every role track. No role lessons are written yet, so each unit is a
+  // placeholder until its field's research stage fills it in.
+  const TRACK = [
+    ["Field basics", "What the field does and the words it uses"],
+    ["Tools of the role", "The machines, software and documents you'll use"],
+    ["Everyday tasks", "The work the role does most days"],
+    ["Safety and quality", "The rules, standards and checks"],
+    ["Role project", "One realistic job from start to finish"],
+  ];
+  // The CNC kit already has graded lessons for each CNC role, inside the engine.
+  const kitUnits = (field, role) => (field === "cnc" && role && window.Engine?.kits?.cnc?.unitsFor ? Engine.kits.cnc.unitsFor(role).length : 0);
+
+  async function loadCatalog() {
+    if (A.catalog) return;
+    const res = await fetch("/catalog.json");
+    if (!res.ok) throw new Error("Couldn't load the list of fields.");
+    A.catalog = await res.json();
+  }
 
   function onboardFrame(step, total, body, footer, back = true) {
     return `<div class="screen">
@@ -298,36 +322,71 @@
       `)}`;
   }
 
+  // Shared by onboarding and the "Change role" screen.
+  function fieldPicker() {
+    const tiles = A.catalog.categories.map((c) =>
+      tile(c.short, c.name, { action: "ob-field", data: `data-id="${esc(c.id)}"`, selected: A.ob.field === c.id, sub: `${c.roles.length} roles` })).join("");
+    return `
+      <h1 class="t-title">Which field are you heading into?</h1>
+      <p class="t-body">Pick the field you work in or want to work in. You'll choose a role in it next, and that role gets its own track of lessons.</p>
+      <div class="eng-roles">${tiles}${tile("–", "Just coding for now", { action: "ob-field", data: `data-id=""`, selected: A.ob.field === "", sub: "Add a role track later" })}</div>`;
+  }
+  function rolePicker() {
+    const c = catById(A.ob.field);
+    const tiles = roleList(c).map((r, i) => {
+      const n = kitUnits(c.id, r.name);
+      return tile(String(i + 1), r.name, { action: "ob-role", data: `data-i="${i}"`, selected: A.ob.role === r.name, sub: r.desc || (n ? `${n} lessons ready` : "") });
+    }).join("");
+    return `
+      <p class="t-small">${esc(c.name)}</p>
+      <h1 class="t-title">Which role do you want to learn?</h1>
+      <p class="t-body">You can change it any time from the lessons screen.</p>
+      <div class="eng-roles">${tiles}</div>`;
+  }
+
+  // Each step can skip itself; the progress bar counts only the steps you'll see.
+  const noField = () => !A.ob.field;
+  // "Industrial automation" reads "industrial automation" mid-sentence, but "CNC" stays.
+  const midSentence = (s) => (s[1] && s[1] === s[1].toLowerCase() ? s[0].toLowerCase() + s.slice(1) : s);
+  const obSteps = () => OB.map((_, i) => i).filter((i) => i > 0 && !OB[i].skip?.());
+  const obFrame = (body, footer) => { const v = obSteps(); return onboardFrame(v.indexOf(A.obStep) + 1, v.length, body, footer); };
+  const cont = (ok, label = "Continue") => btn(label, "ob-next", { disabled: !ok, primary: true });
   const OB = [
-    () => `<div class="screen center">
+    { view: () => `<div class="screen center">
         <div class="hero-tab">${mascot("idle", 112)}</div>
         <pre class="code hero-code" aria-hidden="true"><span class="tok-f">print</span>(<span class="tok-s">"hello"</span>)
 <span class="tok-out">hello</span>
 <span class="caret"></span></pre>
         <h1 class="t-display">Codelingo</h1>
-        <p class="t-body" style="max-width:340px">Five minutes of real code a day, in any language you can name.</p>
+        <p class="t-body" style="max-width:340px">Five minutes of real code a day, in any language you can name, plus the work of the role you're after.</p>
       </div>
       <div class="footer gd-stack" style="gap:var(--space-3)">
         ${btn("Get started", "ob-next", { lg: true, primary: true })}
-      </div>`,
-    () => onboardFrame(1, 6, langPicker(false), btn("Continue", "ob-next", { disabled: !A.ob.lang, primary: true })),
-    () => onboardFrame(2, 6, `
+      </div>` },
+    { view: () => obFrame(langPicker(false), cont(A.ob.lang)) },
+    { view: () => obFrame(fieldPicker(), cont(A.ob.field != null)) },
+    { skip: noField, view: () => obFrame(rolePicker(), cont(A.ob.role)) },
+    { skip: noField, view: () => obFrame(`
+        <h1 class="t-title">How well do you know ${esc(midSentence(catById(A.ob.field).name))}?</h1>
+        <div class="options">${FIELD_LEVELS.map(([id, t, s], i) => tile(i + 1, t, { selected: A.ob.field_level === id, action: "ob-set", data: `data-k="field_level" data-v="${id}"`, sub: s })).join("")}</div>`,
+      cont(A.ob.field_level)) },
+    { view: () => obFrame(`
         <h1 class="t-title">Why are you learning to code?</h1>
         <div class="options">${MOTIVES.map(([id, t], i) => tile(i + 1, t, { selected: A.ob.motivation === id, action: "ob-set", data: `data-k="motivation" data-v="${id}"` })).join("")}</div>`,
-      btn("Continue", "ob-next", { disabled: !A.ob.motivation, primary: true })),
-    () => onboardFrame(3, 6, `
+      cont(A.ob.motivation)) },
+    { view: () => obFrame(`
         <h1 class="t-title">How much do you know about coding?</h1>
         <div class="options">${[
           ["new", "I'm new to coding", "Start from the very first line"],
           ["other", "I know another language", "Skip ahead with a quick check"],
           ["some", `I know some ${langName()}`, "Take a placement check"],
         ].map(([id, t, s], i) => tile(i + 1, t, { selected: A.ob.experience === id, action: "ob-set", data: `data-k="experience" data-v="${id}"`, sub: s })).join("")}</div>`,
-      btn("Continue", "ob-next", { disabled: !A.ob.experience, primary: true })),
-    () => onboardFrame(4, 6, `
+      cont(A.ob.experience)) },
+    { view: () => obFrame(`
         <h1 class="t-title">How long each day?</h1>
         <div class="options">${GOALS.map((xp, i) => tile(i + 1, `${xp / 2} minutes`, { selected: A.ob.goal === xp, action: "ob-set", data: `data-k="goal" data-v="${xp}"`, sub: `${xp} XP, ${lessonsFor(xp)}` })).join("")}</div>`,
-      btn("Set my goal", "ob-next", { disabled: !A.ob.goal, primary: true })),
-    () => {
+      cont(A.ob.goal, "Set my goal")) },
+    { view: () => {
       // Say exactly what happens, with the real numbers from the course and the scheduler.
       const u = A.course?.units?.[0];
       const ex = u ? u.exercises.filter((e) => e.kind === "learn").length : 0;
@@ -337,18 +396,58 @@
       const first = A.ob.experience === "new"
         ? (u ? `<p class="t-body">Your first lesson is <strong>${esc(u.title)}</strong>: ${ex} worked example${ex === 1 ? "" : "s"} in ${esc(langName())}, then ${qs} question${qs === 1 ? "" : "s"} on ${ex === 1 ? "it" : "them"}.${typed}</p>` : "")
         : `<p class="t-body">First, a placement check: one question per unit, and it stops at your first miss. You start wherever that is.</p>`;
-      return onboardFrame(5, 6, `
+      const n = kitUnits(A.ob.field, A.ob.role);
+      const track = A.ob.field
+        ? `<p class="t-body">Your role track is <strong>${esc(A.ob.role)}</strong>. It sits on your lessons screen with ${TRACK.length} units. ${n ? `Those units aren't written yet, but the CNC kit already has ${n} lessons for this role, and the track opens them.` : "Its lessons aren't written yet, so the units stay locked until they are."}</p>`
+        : "";
+      return obFrame(`
         <h1 class="t-title">Here's the plan</h1>
         <div class="plan">
           ${first}
+          ${track}
           <p class="t-body">Miss a question and it comes back before the lesson ends. Get it right and it comes back tomorrow, then in three days, then further apart each time you remember it.</p>
           <p class="t-small">${A.ob.goal} XP a day is ${lessonsFor(A.ob.goal)}.</p>
         </div>`,
         A.ob.experience === "new"
           ? btn("Start lesson 1", "ob-finish", { primary: true, lg: true })
           : `<div class="gd-stack" style="gap:var(--space-3)">${btn("Take the placement check", "ob-place", { primary: true, lg: true })}${btn("Start from lesson 1", "ob-finish", { variant: "neutral" })}</div>`);
-    },
+    } },
   ];
+  // Moves through onboarding, stepping over the steps that skip themselves.
+  const obMove = (d) => { let n = A.obStep + d; while (n > 0 && n < OB.length - 1 && OB[n].skip?.()) n += d; A.obStep = Math.max(0, Math.min(OB.length - 1, n)); };
+
+  // The role track on the lessons screen. Its units are placeholders for now.
+  function trackCard() {
+    const st = A.st, c = catById(st.field);
+    if (!c || !st.role) {
+      return `<section class="gd-card track"><div class="gd-card__body">
+        <p class="t-heading">Role track</p>
+        <p class="t-small">Learn the work of one role in a field, such as CNC Machinist.</p>
+        <div style="margin-top:var(--space-3)">${btn("Pick a role", "track", { variant: "secondary", block: false })}</div>
+      </div></section>`;
+    }
+    const n = kitUnits(c.id, st.role);
+    const units = TRACK.map(([t, s], i) => `<li class="track-unit"><span class="track-num">${i + 1}</span><span class="track-text"><span class="t-body">${t}</span><span class="t-small">${s}</span></span><span class="gd-chip">Coming soon</span></li>`).join("");
+    return `<section class="gd-card track"><div class="gd-card__body">
+      <div class="goal-row"><div class="spacer"><p class="t-small">Role track · ${esc(c.name)}</p><p class="t-heading">${esc(st.role)}</p></div>
+        <button class="link-btn" data-action="track">Change</button></div>
+      <ol class="track-units">${units}</ol>
+      ${n ? `<p class="t-small">These units are still to be written. The CNC kit already has ${n} lessons for this role.</p><div style="margin-top:var(--space-2)">${btn(`Open the ${n} CNC lessons`, "track-kit", { variant: "secondary", block: false })}</div>`
+        : `<p class="t-small">These units are still to be written. They unlock as lessons for this role are added.</p>`}
+    </div></section>`;
+  }
+
+  // "Change role" from the lessons screen: the same two pickers, then save.
+  function trackView() {
+    const pickRole = A.trackStep === 1;
+    return `<div class="screen">
+        <div class="topbar"><button class="icon-btn" data-action="${pickRole ? "track-back" : "to-path"}" aria-label="${pickRole ? "Back to fields" : "Close"}">${icon("x", 26)}</button></div>
+        ${pickRole ? rolePicker() : fieldPicker()}
+      </div>
+      <div class="footer">${pickRole
+        ? btn("Save role", "track-save", { disabled: !A.ob.role, primary: true })
+        : btn(A.ob.field === "" ? "Save" : "Continue", A.ob.field === "" ? "track-save" : "track-next", { disabled: A.ob.field == null, primary: true })}</div>`;
+  }
 
   // ---------- lessons ----------
   // mode: "lesson" (one unit), "review" (spaced practice), "placement"
@@ -639,6 +738,7 @@
         ${progress(goalFrac, true)}
         <p class="t-small" style="margin-top:var(--space-2)">${goalFrac >= 1 ? "Goal met for today. Keep going if you like." : st.last_day === today() ? `Streak safe for today. ${st.goal - st.xp_today} XP to your goal.` : st.streak ? `Finish a lesson to keep your ${st.streak}-day streak.` : "Finish a lesson to start a streak."}</p>
       </div></section>
+      ${trackCard()}
       ${btn(st.due ? `Practice · ${st.due} due` : "Practice", "review", { variant: "secondary", disabled: !st.learned && !c.done.length })}
       ${A.err ? `<p class="t-small err" role="alert">${esc(A.err)}</p>` : ""}
       ${c.lang.note ? `<p class="t-small">${esc(c.lang.note)}</p>` : ""}
@@ -684,6 +784,15 @@
     </div>`;
   }
 
+  // A field you've worked in before opens straight into its engine. The role track
+  // passes its own role, which the engine then keeps.
+  async function openEngine(cat, role) {
+    const project = await api(`/api/engine?cat=${encodeURIComponent(cat)}`);
+    A.eng = { cat, project: Array.isArray(project.entities) ? project : { ...project, mode: "2d", entities: [] } };
+    if (role) A.eng.project.role = role;
+    return go(A.eng.project.role ? "engine" : "roles");
+  }
+
   function mountEngine() {
     const host = root.querySelector("#eng"), e = A.eng, c = catById(e.cat);
     if (!host || !window.Engine) { if (host) host.innerHTML = `<p class="t-body err">The engine script didn't load. Reload the page.</p>`; return; }
@@ -707,7 +816,8 @@
         <p class="t-small err mono">${esc(A.err)}</p>
         ${btn("Try again", "reload", { block: false })}
       </div>`,
-    onboard: () => OB[A.obStep](),
+    onboard: () => OB[A.obStep].view(),
+    track: trackView,
     switch: () => `<div class="screen"><div class="topbar"><button class="icon-btn" data-action="to-path" aria-label="Close">${icon("x", 26)}</button></div>${langPicker(true)}</div>
       <div class="footer">${btn("Switch language", "switch-go", { disabled: !A.ob.lang || A.ob.lang === A.st.lang, primary: true })}</div>`,
     path: pathView,
@@ -752,13 +862,29 @@
       case "reload": return boot();
       case "ob-next":
         if (A.obStep === 1 && A.ob.lang) await loadCourse(A.ob.lang).catch((e) => (A.err = e.message));
-        A.obStep = Math.min(OB.length - 1, A.obStep + 1); return go("onboard");
-      case "ob-back": A.obStep = Math.max(0, A.obStep - 1); A.dir = "back"; return go("onboard");
+        if (A.obStep === 1) await loadCatalog();
+        obMove(1); return go("onboard");
+      case "ob-back": obMove(-1); A.dir = "back"; return go("onboard");
+      case "ob-field":
+        if (A.ob.field !== el.dataset.id) { A.ob.field = el.dataset.id; A.ob.role = ""; A.ob.field_level = ""; }
+        sfx.select(); render(); return popSelected();
+      case "ob-role": A.ob.role = roleList(catById(A.ob.field))[Number(el.dataset.i)].name; sfx.select(); render(); return popSelected();
+      case "track":
+        await loadCatalog();
+        A.ob = { ...A.ob, field: A.st.role ? A.st.field : null, role: A.st.role || "" };
+        A.trackStep = 0; return go("track");
+      case "track-next": A.trackStep = 1; return go("track");
+      case "track-back": A.trackStep = 0; A.dir = "back"; return go("track");
+      case "track-save":
+        A.st = await api("/api/profile", { field: A.ob.field || "", role: A.ob.field ? A.ob.role : "" });
+        A.dir = "back"; return go("path");
+      case "track-kit": return openEngine(A.st.field, A.st.role);
       case "ob-lang": A.ob.lang = el.dataset.id; A.err = ""; sfx.select(); render(); return popSelected();
       case "ob-set": A.ob[el.dataset.k] = el.dataset.k === "goal" ? Number(el.dataset.v) : el.dataset.v; sfx.select(); render(); return popSelected();
       case "ob-finish":
       case "ob-place": {
-        A.st = await api("/api/profile", { lang: A.ob.lang, goal: A.ob.goal, motivation: A.ob.motivation, experience: A.ob.experience, onboarded: action === "ob-finish" });
+        A.st = await api("/api/profile", { lang: A.ob.lang, goal: A.ob.goal, motivation: A.ob.motivation, experience: A.ob.experience,
+          field: A.ob.field || "", role: A.ob.field ? A.ob.role : "", field_level: A.ob.field ? A.ob.field_level : "", onboarded: action === "ob-finish" });
         await loadCourse(A.ob.lang);
         return action === "ob-place" ? startPlacement() : startLesson(0);
       }
@@ -787,20 +913,10 @@
         return unlockFx();
       case "switch": A.ob.lang = A.st.lang; A.err = ""; return go("switch");
       case "engines":
-        if (!A.catalog) {
-          const res = await fetch("/catalog.json");
-          if (!res.ok) throw new Error("Couldn't load the list of fields.");
-          A.catalog = await res.json();
-        }
+        await loadCatalog();
         if (A.view === "roles") A.dir = "back";
         return go("engines");
-      case "eng-cat": {
-        const project = await api(`/api/engine?cat=${encodeURIComponent(el.dataset.id)}`);
-        A.eng = { cat: el.dataset.id, project: Array.isArray(project.entities) ? project : { ...project, mode: "2d", entities: [] } };
-        sfx.select();
-        // A field you've worked in before opens straight into its engine.
-        return go(A.eng.project.role ? "engine" : "roles");
-      }
+      case "eng-cat": sfx.select(); return openEngine(el.dataset.id);
       case "eng-role":
         A.eng.project.role = roleList(catById(A.eng.cat))[Number(el.dataset.i)].name;
         sfx.select();
@@ -936,7 +1052,7 @@
   async function boot() {
     A.view = "loading"; render();
     try {
-      [A.st, A.langs] = await Promise.all([api("/api/state"), api("/api/languages")]);
+      [A.st, A.langs] = await Promise.all([api("/api/state"), api("/api/languages"), loadCatalog()]);
       if (A.st.onboarded && A.st.lang) {
         await loadCourse(A.st.lang);
         go("path");

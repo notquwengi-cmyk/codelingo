@@ -1412,6 +1412,7 @@ M30
   window.Engine.kits.cnc = {
     next: "Next, the CNC simulator below: press Load sample, then Run. Your role's lessons are under it.",
     mount,
+    unitsFor,
     _test: { run, sample, normCode, unitsFor, ROLES },
   };
 })();

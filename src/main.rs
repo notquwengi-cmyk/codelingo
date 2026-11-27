@@ -63,6 +63,11 @@ struct Progress {
     goal: u32,
     motivation: String,
     experience: String,
+    // The role track: a field id from catalog.json, a role name in it, and how well
+    // the learner knows that field ("none", "study" or "work").
+    field: String,
+    role: String,
+    field_level: String,
     xp: u32,
     xp_today: u32,
     today: String,
@@ -83,6 +88,9 @@ impl Default for Progress {
             goal: 20,
             motivation: String::new(),
             experience: String::new(),
+            field: String::new(),
+            role: String::new(),
+            field_level: String::new(),
             xp: 0,
             xp_today: 0,
             today: String::new(),
@@ -568,6 +576,11 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
             }
             if let Some(v) = input["experience"].as_str() {
                 p.experience = v.to_string();
+            }
+            for (k, slot) in [("field", &mut p.field), ("role", &mut p.role), ("field_level", &mut p.field_level)] {
+                if let Some(v) = input[k].as_str() {
+                    *slot = v.chars().take(120).collect();
+                }
             }
             if let Some(v) = input["onboarded"].as_bool() {
                 p.onboarded = v;
