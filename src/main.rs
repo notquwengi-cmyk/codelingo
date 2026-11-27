@@ -5,6 +5,7 @@
 //! scheduler and your progress, and serves the Gumdrop-styled web UI.
 
 mod course;
+mod discord;
 
 use course::{build, Exercise, LangSpec};
 use serde::{Deserialize, Serialize};
@@ -68,6 +69,8 @@ struct Progress {
     field: String,
     role: String,
     field_level: String,
+    // Show what you're learning as your Discord status, when Discord is running.
+    discord: bool,
     xp: u32,
     xp_today: u32,
     today: String,
@@ -91,6 +94,7 @@ impl Default for Progress {
             field: String::new(),
             role: String::new(),
             field_level: String::new(),
+            discord: true,
             xp: 0,
             xp_today: 0,
             today: String::new(),
@@ -199,6 +203,7 @@ struct App {
     langs: Vec<LangSpec>,
     builtin: usize,
     data: PathBuf,
+    presence: discord::Presence,
 }
 
 impl App {
@@ -222,7 +227,7 @@ impl App {
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
-        App { progress, langs, builtin, data }
+        App { progress, langs, builtin, data, presence: discord::Presence::start() }
     }
 
     fn save(&self) {
@@ -241,6 +246,7 @@ impl App {
     fn state(&self) -> Value {
         let mut v = serde_json::to_value(&self.progress).unwrap_or(json!({}));
         v["ai"] = json!(api_key().is_some());
+        v["discord_ready"] = json!(self.presence.available());
         if let Some(o) = v.as_object_mut() {
             o.remove("cards");
         }
@@ -561,6 +567,14 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
                 None => err_reply(req, 404, "Unknown language"),
             }
         }
+        (Method::Post, "/api/presence") => {
+            let a = app.lock().unwrap();
+            if a.progress.discord {
+                let line = |k: &str| input[k].as_str().unwrap_or("").to_string();
+                a.presence.set(Some((line("details"), line("state"))));
+            }
+            json_reply(req, json!({ "ok": true }));
+        }
         (Method::Post, "/api/profile") => {
             let mut a = app.lock().unwrap();
             let p = &mut a.progress;
@@ -585,6 +599,9 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
             if let Some(v) = input["onboarded"].as_bool() {
                 p.onboarded = v;
             }
+            if let Some(v) = input["discord"].as_bool() {
+                p.discord = v;
+            }
             if let Some(n) = input["start_unit"].as_u64() {
                 let lang = p.lang.clone();
                 let c = p.courses.entry(lang).or_default();
@@ -593,6 +610,9 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
                         c.done.push(u);
                     }
                 }
+            }
+            if input["discord"] == json!(false) {
+                a.presence.set(None);
             }
             a.save();
             let v = a.state();

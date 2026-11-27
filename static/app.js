@@ -249,6 +249,36 @@
       if (focus.setSelectionRange && focus.value) focus.setSelectionRange(focus.value.length, focus.value.length);
     }
     window.scrollTo({ top: A.view === "path" ? window.scrollY : 0 });
+    presence();
+  }
+
+  // Discord status: two short lines for the screen you're on. The server merges
+  // quick changes and does nothing when Discord isn't running or it's switched off.
+  let lastPresence = "";
+  function presence() {
+    if (!A.st?.discord_ready || !A.st.discord) return;
+    const learning = `Learning ${langName()}`;
+    const L = A.lesson;
+    let p;
+    if (A.view === "lesson" && L) {
+      const unit = L.mode === "lesson" ? A.course?.units?.[L.unit]?.title : "";
+      p = L.mode === "review" ? ["Practising", learning]
+        : L.mode === "placement" ? ["Taking a placement check", learning]
+        : [unit ? `Lesson: ${unit}` : "In a lesson", learning];
+    } else if (A.view === "engine" && A.eng) {
+      p = [`${catById(A.eng.cat)?.name || "Engine"}`, A.eng.project.role ? `Working as ${A.eng.project.role}` : "Picking a role"];
+    } else if (A.view === "engines" || A.view === "roles") {
+      p = ["Choosing an engine", learning];
+    } else if (A.view === "onboard" || A.view === "track" || A.view === "loading") {
+      p = ["Getting set up", "Codelingo"];
+    } else {
+      const s = A.st.streak;
+      p = [learning, s ? `${s}-day streak` : `${A.st.xp} XP`];
+    }
+    const key = p.join("|");
+    if (key === lastPresence) return;
+    lastPresence = key;
+    api("/api/presence", { details: p[0], state: p[1] }).catch(() => {});
   }
   const go = (view) => { A.view = view; A.err = ""; render(); };
 
@@ -748,6 +778,7 @@
       <div class="settings">
         <label class="gd-toggle"><input class="gd-toggle__input" type="checkbox" role="switch" data-action="theme" ${document.documentElement.dataset.theme === "dark" ? "checked" : ""}><span class="gd-toggle__track"><span class="gd-toggle__knob"></span></span><span class="t-small">Dark mode</span></label>
         <label class="gd-toggle"><input class="gd-toggle__input" type="checkbox" role="switch" data-action="sound" ${FX.muted ? "" : "checked"}><span class="gd-toggle__track"><span class="gd-toggle__knob"></span></span><span class="t-small">Sound</span></label>
+        ${st.discord_ready ? `<label class="gd-toggle"><input class="gd-toggle__input" type="checkbox" role="switch" data-action="discord" ${st.discord ? "checked" : ""}><span class="gd-toggle__track"><span class="gd-toggle__knob"></span></span><span class="t-small">Show on Discord</span></label>` : ""}
         <span class="t-small">${chip("xp", st.xp, "total XP")}</span>
         <button class="link-btn" data-action="reset">Reset progress</button>
       </div>
@@ -935,6 +966,10 @@
         FX.setMuted(!el.checked);
         if (el.checked) sfx.select();
         return;
+      case "discord":
+        A.st = await api("/api/profile", { discord: el.checked });
+        lastPresence = "";
+        return presence();
       case "reset":
         if (!confirm("Reset all progress? Your streak, XP and reviews are cleared.")) return;
         A.st = await api("/api/reset", {});
