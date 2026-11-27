@@ -1,0 +1,951 @@
+// Codelingo UI. Vanilla JS on Gumdrop components; the Rust server owns all state.
+(() => {
+  "use strict";
+  const root = document.getElementById("app");
+  const MAX_HEARTS = 5;
+
+  // ---------- helpers ----------
+  const today = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  async function api(path, body) {
+    const sep = path.includes("?") ? "&" : "?";
+    const opts = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, date: today() }) } : {};
+    const res = await fetch(body ? path : `${path}${sep}date=${today()}`, opts);
+    const data = await res.json().catch(() => ({ error: "The server sent something unexpected." }));
+    if (!res.ok || data.error) throw new Error(data.error || `Request failed (${res.status})`);
+    return data;
+  }
+
+  const S = "fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round'";
+  const ICONS = {
+    star: `<path d="M12 2.6l2.85 5.95 6.55.85-4.8 4.55 1.25 6.5L12 17.3l-5.85 3.15 1.25-6.5-4.8-4.55 6.55-.85z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>`,
+    check: `<path d="M5 12.5l4.5 4.5L19 7.5" ${S} stroke-width="3.4"/>`,
+    x: `<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" ${S} stroke-width="3.4"/>`,
+    lock: `<rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5" ${S} stroke-width="2.6"/>`,
+    flame: `<path d="M12 2.5c.8 3.2 4.8 5.6 4.8 10.6A4.8 4.8 0 0 1 12 21.5a4.8 4.8 0 0 1-4.8-4.8c0-2.4 1.3-3.9 2.3-5 .2 1.5.9 2.4 1.9 2.8-.6-3.6.1-6.5.6-9z" fill="currentColor"/>`,
+    gem: `<path d="M7 4h10l4 5-9 11L3 9z" fill="currentColor"/><path d="M3 9h18M9 4l3 16 3-16" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.2" stroke-linejoin="round"/>`,
+    heart: `<path d="M12 20.5s-8-4.9-8-10.6A4.4 4.4 0 0 1 12 7.2a4.4 4.4 0 0 1 8 2.7c0 5.7-8 10.6-8 10.6z" fill="currentColor"/>`,
+    bolt: `<path d="M13.5 2.5L5 13.5h6l-1.5 8 8.5-11h-6z" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/>`,
+    book: `<path d="M4 5.5c2.8-1.2 5.5-1.2 8 .8 2.5-2 5.2-2 8-.8v13c-2.8-1.2-5.5-1.2-8 .8-2.5-2-5.2-2-8-.8z" fill="currentColor"/><path d="M12 6.3v13" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="1.4"/>`,
+  };
+  const icon = (name, size = 24, cls = "") =>
+    `<svg class="gd-icon ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+
+  const btn = (label, action, { variant = "", block = true, lg = false, disabled = false, primary = false, data = "" } = {}) =>
+    `<button type="button" class="gd-btn ${variant ? "gd-btn--" + variant : ""} ${block ? "gd-btn--block" : ""} ${lg ? "gd-btn--lg" : ""}"
+      data-action="${action}" ${primary ? "data-primary" : ""} ${disabled ? "disabled" : ""} ${data}><span class="gd-btn__label">${esc(label)}</span></button>`;
+
+  const CHIP_ICON = { streak: "flame", xp: "bolt", gems: "gem", hearts: "heart" };
+  const chip = (kind, value, label = "") =>
+    `<span class="gd-chip gd-chip--${kind}" title="${esc(label || kind)}">${icon(CHIP_ICON[kind], 26)}<span>${esc(value)}</span>${label ? `<span class="gd-chip__label">${esc(label)}</span>` : ""}</span>`;
+
+  const tile = (key, text, { selected = false, state = "", action = "pick", data = "", mono = false, sub = "" } = {}) =>
+    `<button type="button" class="gd-tile ${selected ? "gd-tile--selected" : ""} ${state ? "gd-tile--" + state : ""}" aria-pressed="${selected}"
+      data-action="${action}" ${data}><span class="gd-tile__key">${esc(key)}</span><span class="gd-tile__text ${mono ? "mono" : ""}">${esc(text)}${sub ? `<span class="tile-sub">${esc(sub)}</span>` : ""}</span></button>`;
+
+  const progress = (frac, gold = false) =>
+    `<div class="gd-progress ${gold ? "gd-progress--gold" : ""}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(frac * 100)}"><div class="gd-progress__fill" style="width:${Math.max(0, Math.min(1, frac)) * 100}%"></div></div>`;
+
+  const C = 2 * Math.PI * 44;
+  const node = (state, caption, action, data, frac = 0, nodeIcon = "star") => {
+    const ic = state === "done" ? "check" : state === "locked" ? "lock" : nodeIcon;
+    const ring = state === "active"
+      ? `<div class="gd-node-ring"><svg viewBox="0 0 100 100" width="100" height="100" aria-hidden="true"><circle class="gd-node-ring__track" cx="50" cy="50" r="44"/><circle class="gd-node-ring__value" cx="50" cy="50" r="44" stroke-dasharray="${C * frac} ${C}" transform="rotate(-90 50 50)"/></svg>`
+      : "";
+    const cls = state === "active" ? "" : `gd-node--${state}`;
+    const b = `<button type="button" class="gd-node ${cls}" data-action="${action}" ${data} ${state === "locked" ? "disabled" : ""} aria-label="${esc(caption)}">${icon(ic, 34)}</button>`;
+    return `<div class="gd-node-wrap">${ring ? ring + b + "</div>" : b}<span class="gd-node__caption">${esc(caption)}</span></div>`;
+  };
+
+  const card = (title, body, leather = false) =>
+    `<section class="gd-card ${leather ? "gd-card--leather" : ""}">${title ? `<h3 class="gd-card__title">${esc(title)}</h3>` : ""}<div class="gd-card__body">${body}</div></section>`;
+
+  const shuffle = (arr) => {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+
+  // ---------- Tab, the mascot ----------
+  // A code window with a tab on its corner, wrapped in braces like a block of code.
+  // Its eyes are the same green text caret the app uses everywhere else.
+  // Moods: idle, typing, right, wrong, party. Only the face and braces change.
+  // `like this` in a prompt or hint marks exact code or output, so "prints I can code" can't be misread.
+  const inlineCode = (s) => esc(s).replace(/`([^`]+)`/g, '<code class="ic">$1</code>');
+
+  const mascot = (mood = "idle", size = 72) => `
+    <svg class="tab tab--${mood}" width="${size}" height="${size}" viewBox="0 0 120 120" role="img" aria-label="Tab, the Codelingo mascot">
+      <rect class="tab__shadow" x="30" y="109" width="60" height="7" rx="3.5"/>
+      <g class="tab__body">
+        <path class="tab__arm tab__arm--l" d="M15 49q-6 0-6 6v6q0 6-6 7q6 1 6 7v6q0 6 6 6"/>
+        <path class="tab__arm tab__arm--r" d="M105 49q6 0 6 6v6q0 6 6 7q-6 1-6 7v6q0 6-6 6"/>
+        <rect class="tab__edge" x="18" y="34" width="84" height="72" rx="18"/>
+        <rect class="tab__shell" x="24" y="16" width="36" height="28" rx="9"/>
+        <rect class="tab__shell" x="18" y="28" width="84" height="72" rx="18"/>
+        <rect class="tab__screen" x="28" y="40" width="64" height="50" rx="11"/>
+        <g class="tab__eyes">
+          <rect class="tab__eye" x="44" y="52" width="9" height="16" rx="2"/>
+          <rect class="tab__eye" x="67" y="52" width="9" height="16" rx="2"/>
+          <path class="tab__happy" d="M42 63l6.5-6.5 6.5 6.5M65 63l6.5-6.5 6.5 6.5"/>
+        </g>
+        <path class="tab__mouth tab__mouth--idle" d="M54 77q6 5 12 0"/>
+        <path class="tab__mouth tab__mouth--typing" d="M56 79h8"/>
+        <path class="tab__mouth tab__mouth--right" d="M50 75q10 10 20 0"/>
+        <path class="tab__mouth tab__mouth--wrong" d="M57 80q6-3 11-1"/>
+        <path class="tab__mouth tab__mouth--party" d="M50 74h20q0 11-10 11q-10 0-10-11z"/>
+      </g>
+    </svg>`;
+  // Change the mood of the mascot already on screen, and give it a reaction to play.
+  function tabMood(mood, move) {
+    const el = root.querySelector(".tab");
+    if (!el) return;
+    el.setAttribute("class", `tab tab--${mood}`);
+    if (move) vfx.play(el, move);
+  }
+
+  // ---------- checking typed answers ----------
+  // Code is compared token by token, so spacing never matters. Nothing is run: the
+  // answer has to match one of the versions the course knows is right, and the usual
+  // near misses (quotes, capitals, a missing ;) get a sentence of their own.
+  const TOK = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[A-Za-z_]\w*|\d+(?:\.\d+)?|==|!=|<=|>=|=>|->|\+\+|--|\+=|-=|::|\.\.=?|&&|\|\||\S/g;
+  const toks = (src) => {
+    const out = [];
+    for (const m of String(src).matchAll(TOK)) out.push({ t: m[0], at: m.index });
+    return out;
+  };
+  // i += 1, i = i + 1 and ++i are all the same step as i++. Each token keeps where it
+  // started in the source and how long it was, so a mistake can be pointed at.
+  function canon(ts) {
+    const t = ts.map((x) => x.t), out = [];
+    const span = (a, b, ...toks) => toks.forEach((tk) => out.push({ t: tk, at: ts[a].at, len: ts[b].at + ts[b].t.length - ts[a].at }));
+    const isId = (s) => /^[A-Za-z_]\w*$/.test(s || "");
+    for (let k = 0; k < t.length; k++) {
+      if (isId(t[k]) && t[k + 1] === "+=" && t[k + 2] === "1") { span(k, k + 2, t[k], "++"); k += 2; }
+      else if (isId(t[k]) && t[k + 1] === "=" && t[k + 2] === t[k] && t[k + 3] === "+" && t[k + 4] === "1") { span(k, k + 4, t[k], "++"); k += 4; }
+      else if (t[k] === "++" && isId(t[k + 1])) { span(k, k + 1, t[k + 1], "++"); k += 1; }
+      else out.push({ t: t[k], at: ts[k].at, len: t[k].length });
+    }
+    return out;
+  }
+  const same = (a, b) => a.length === b.length && a.every((x, k) => x === b[k]);
+  const dq = (t) => (t.length > 1 && t[0] === "'" ? `"${t.slice(1, -1)}"` : t);
+  // Languages where 'text' is a string just like "text".
+  const SINGLE_OK = ["python", "javascript", "ruby", "lua"];
+  const ASI = ["javascript"];
+
+  function gradeWrite(e, input) {
+    const lang = A.course?.lang?.id || "", name = langName();
+    const mine = canon(toks(input)), you = mine.map((x) => x.t);
+    if (!you.length) return { ok: false };
+    let best = null, bestAt = -1;
+    for (const a of e.answers) {
+      const want = canon(toks(a)).map((x) => x.t);
+      if (same(you, want)) return { ok: true };
+      let k = 0;
+      while (k < you.length && k < want.length && you[k] === want[k]) k++;
+      if (k > bestAt) { best = want; bestAt = k; }
+    }
+    const want = best;
+    // Where it first goes wrong, as a character offset into what they typed.
+    const at = bestAt < mine.length ? mine[bestAt].at : input.trimEnd().length;
+    const len = bestAt < mine.length ? mine[bestAt].len : 0;
+    const miss = { at, len, wanted: want[bestAt] || null };
+    if (same(you.map(dq), want)) {
+      return SINGLE_OK.includes(lang) || !A.langs.find((l) => l.id === lang)?.builtin
+        ? { ok: true, note: `Single quotes work in ${name} too. This course writes text in double quotes.` }
+        : { ok: false, near: true, miss, note: `In ${name}, text goes between double quotes: "like this".` };
+    }
+    if (same(you.map((t) => t.toLowerCase()), want.map((t) => t.toLowerCase()))) {
+      return { ok: false, near: true, miss, note: `Capitals matter in code: ${want[bestAt]}, not ${you[bestAt]}.` };
+    }
+    if (want[want.length - 1] === ";" && same(you, want.slice(0, -1))) {
+      return ASI.includes(lang)
+        ? { ok: true, note: `${name} runs it without the ;, but most code you'll read ends the line with one.` }
+        : { ok: false, near: true, miss, note: `Lines like this end with ; in ${name}.` };
+    }
+    if (you[you.length - 1] === ";" && same(you.slice(0, -1), want) && !/[{:]$|^(do|then)$/.test(want[want.length - 1])) {
+      return { ok: true, note: `${name} doesn't need the ; at the end. It still runs with one.` };
+    }
+    const str = want.find((t) => t[0] === '"');
+    if (str && !you.some((t) => t[0] === '"' || t[0] === "'") && input.includes(str.slice(1, -1).split(" ")[0])) {
+      return { ok: false, near: true, miss, note: "Text needs quotes around it. Without them, the computer reads the words as names of variables." };
+    }
+    return { ok: false, miss };
+  }
+
+  function gradeType(e, input) {
+    const norm = (s) => String(s).trim().replace(/\s+/g, " ");
+    const want = norm(e.answers[0]), got = norm(input);
+    if (got === want) return { ok: true };
+    if (got.replace(/^["'](.*)["']$/, "$1") === want) {
+      return { ok: false, near: true, note: "Right words, but leave the quotes off." };
+    }
+    if (got.toLowerCase().replace(/[.!]$/, "") === want.toLowerCase()) {
+      return { ok: true, note: `Counted. The exact output is ${want}: capitals and punctuation are part of what gets printed.` };
+    }
+    return { ok: false };
+  }
+
+  // The learner's code with the first token that differs highlighted, or a gap where
+  // something is missing.
+  function markMiss(src, m) {
+    src = String(src).replace(/\s+$/, "");
+    if (!m) return esc(src);
+    const a = esc(src.slice(0, m.at));
+    if (m.len) return `${a}<mark class="miss">${esc(src.slice(m.at, m.at + m.len))}</mark>${esc(src.slice(m.at + m.len))}`;
+    return `${a}<mark class="miss miss--gap" title="Something is missing here"></mark>${esc(src.slice(m.at))}`;
+  }
+
+  // ---------- app state ----------
+  const A = {
+    st: null,         // server progress
+    langs: [],        // [{id,name,short,builtin}]
+    course: null,     // {lang, units, done}
+    view: "loading",
+    ob: {},           // onboarding answers
+    obStep: 0,
+    lesson: null,     // the running exercise session
+    err: "",
+    building: false,
+    catalog: null,    // {categories:[{id,name,short,roles}]}
+    eng: null,        // {cat, role, project} for the open engine
+  };
+
+  const theme = localStorage.getItem("codelingo-theme");
+  if (theme) document.documentElement.dataset.theme = theme;
+
+  // Effects live in fx.js; this stub keeps the app working if it fails to load.
+  const FX = window.FX || { sfx: new Proxy({}, { get: () => () => {} }), vfx: new Proxy({}, { get: () => () => {} }), muted: true, setMuted() {} };
+  const { sfx, vfx } = FX;
+  let lastKey = "";
+  const RESULT_VIEWS = ["done", "hearts", "placed", "error"];
+
+  function render() {
+    const v = VIEWS[A.view] || VIEWS.loading;
+    root.innerHTML = v();
+    root.classList.toggle("app--wide", A.view === "engine");
+    // The engine owns everything inside #eng, so a canvas and caret survive its own updates.
+    if (A.view === "engine") mountEngine();
+    // A new screen enters from where it came from: forward from the right, back (and home)
+    // from the left, results grow in place. Re-renders of the same screen don't move.
+    const key = A.view === "onboard" ? `ob${A.obStep}` : A.view === "lesson" ? `l${A.lesson?.step}` : A.view;
+    if (key !== lastKey) {
+      const cls = A.dir === "back" || A.view === "path" ? "fx-enter-back" : RESULT_VIEWS.includes(A.view) ? "fx-enter-pop" : "fx-enter";
+      root.querySelectorAll(".screen").forEach((s) => vfx.play(s, cls));
+    }
+    A.dir = "";
+    lastKey = key;
+    const focus = root.querySelector("[data-autofocus]");
+    if (focus) {
+      focus.focus();
+      // Coming back to a half-typed answer puts the caret at the end, not the start.
+      if (focus.setSelectionRange && focus.value) focus.setSelectionRange(focus.value.length, focus.value.length);
+    }
+    window.scrollTo({ top: A.view === "path" ? window.scrollY : 0 });
+  }
+  const go = (view) => { A.view = view; A.err = ""; render(); };
+
+  async function loadCourse(id) {
+    A.course = await api(`/api/course?lang=${encodeURIComponent(id)}`);
+  }
+
+  // ---------- onboarding ----------
+  const MOTIVES = [
+    ["career", "For work"],
+    ["school", "For school"],
+    ["build", "To build something of my own"],
+    ["fun", "Because it's fun"],
+    ["think", "To get better at problem solving"],
+  ];
+  // A lesson is 10 XP and takes about five minutes, so the goal is stated in minutes.
+  const GOALS = [10, 20, 30, 50];
+  const WORDS = ["zero", "one", "two", "three", "four", "five"];
+  const lessonsFor = (xp) => { const n = Math.max(1, Math.round(xp / 10)); return n === 1 ? "one lesson" : `${WORDS[n] || n} lessons`; };
+  const langName = () => A.course?.lang?.name || A.langs.find((l) => l.id === A.ob.lang)?.name || "your language";
+
+  function onboardFrame(step, total, body, footer, back = true) {
+    return `<div class="screen">
+      <div class="topbar">
+        ${back ? `<button class="icon-btn" data-action="ob-back" aria-label="Go back"><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" ${S} stroke-width="3"/></svg></button>` : ""}
+        <div class="spacer">${progress(step / total)}</div>
+      </div>
+      ${body}
+    </div>
+    <div class="footer">${footer}</div>`;
+  }
+
+  function langPicker(switching) {
+    const tiles = A.langs.map((l) =>
+      tile(l.short, l.name, { selected: A.ob.lang === l.id, action: "ob-lang", data: `data-id="${esc(l.id)}"`, sub: l.builtin ? "" : "Generated course" })).join("");
+    return `
+      <h1 class="t-title">${switching ? "Switch to a new language" : "What do you want to learn?"}</h1>
+      <div class="grid">${tiles}</div>
+      ${card("Any other language", `
+        <p class="t-small">Type any language, from COBOL to Zig. Codelingo writes a full course for it.</p>
+        <form class="row" data-form="build" style="margin-top:var(--space-3)">
+          <input class="field" name="name" maxlength="40" placeholder="e.g. Haskell, Elixir, Dart" aria-label="Language name" ${A.building ? "disabled" : ""}>
+          <button class="gd-btn gd-btn--secondary" type="submit" ${A.building ? "disabled" : ""}><span class="gd-btn__label">${A.building ? "Building your course…" : "Build course"}</span></button>
+        </form>
+        ${!A.st?.ai ? `<p class="t-small" style="margin-top:var(--space-2)">Needs the Claude API: start Codelingo with ANTHROPIC_API_KEY set.</p>` : ""}
+        ${A.err ? `<p class="t-small err" role="alert" style="margin-top:var(--space-2)">${esc(A.err)}</p>` : ""}
+      `)}`;
+  }
+
+  const OB = [
+    () => `<div class="screen center">
+        <div class="hero-tab">${mascot("idle", 112)}</div>
+        <pre class="code hero-code" aria-hidden="true"><span class="tok-f">print</span>(<span class="tok-s">"hello"</span>)
+<span class="tok-out">hello</span>
+<span class="caret"></span></pre>
+        <h1 class="t-display">Codelingo</h1>
+        <p class="t-body" style="max-width:340px">Five minutes of real code a day, in any language you can name.</p>
+      </div>
+      <div class="footer gd-stack" style="gap:var(--space-3)">
+        ${btn("Get started", "ob-next", { lg: true, primary: true })}
+      </div>`,
+    () => onboardFrame(1, 6, langPicker(false), btn("Continue", "ob-next", { disabled: !A.ob.lang, primary: true })),
+    () => onboardFrame(2, 6, `
+        <h1 class="t-title">Why are you learning to code?</h1>
+        <div class="options">${MOTIVES.map(([id, t], i) => tile(i + 1, t, { selected: A.ob.motivation === id, action: "ob-set", data: `data-k="motivation" data-v="${id}"` })).join("")}</div>`,
+      btn("Continue", "ob-next", { disabled: !A.ob.motivation, primary: true })),
+    () => onboardFrame(3, 6, `
+        <h1 class="t-title">How much do you know about coding?</h1>
+        <div class="options">${[
+          ["new", "I'm new to coding", "Start from the very first line"],
+          ["other", "I know another language", "Skip ahead with a quick check"],
+          ["some", `I know some ${langName()}`, "Take a placement check"],
+        ].map(([id, t, s], i) => tile(i + 1, t, { selected: A.ob.experience === id, action: "ob-set", data: `data-k="experience" data-v="${id}"`, sub: s })).join("")}</div>`,
+      btn("Continue", "ob-next", { disabled: !A.ob.experience, primary: true })),
+    () => onboardFrame(4, 6, `
+        <h1 class="t-title">How long each day?</h1>
+        <div class="options">${GOALS.map((xp, i) => tile(i + 1, `${xp / 2} minutes`, { selected: A.ob.goal === xp, action: "ob-set", data: `data-k="goal" data-v="${xp}"`, sub: `${xp} XP, ${lessonsFor(xp)}` })).join("")}</div>`,
+      btn("Set my goal", "ob-next", { disabled: !A.ob.goal, primary: true })),
+    () => {
+      // Say exactly what happens, with the real numbers from the course and the scheduler.
+      const u = A.course?.units?.[0];
+      const ex = u ? u.exercises.filter((e) => e.kind === "learn").length : 0;
+      const qs = u ? u.exercises.length - ex : 0;
+      const has = (k) => !!u?.exercises.some((e) => e.kind === k);
+      const typed = has("type") && has("write") ? " One asks you to type what the code prints, and the last one has you write a line of code yourself." : "";
+      const first = A.ob.experience === "new"
+        ? (u ? `<p class="t-body">Your first lesson is <strong>${esc(u.title)}</strong>: ${ex} worked example${ex === 1 ? "" : "s"} in ${esc(langName())}, then ${qs} question${qs === 1 ? "" : "s"} on ${ex === 1 ? "it" : "them"}.${typed}</p>` : "")
+        : `<p class="t-body">First, a placement check: one question per unit, and it stops at your first miss. You start wherever that is.</p>`;
+      return onboardFrame(5, 6, `
+        <h1 class="t-title">Here's the plan</h1>
+        <div class="plan">
+          ${first}
+          <p class="t-body">Miss a question and it comes back before the lesson ends. Get it right and it comes back tomorrow, then in three days, then further apart each time you remember it.</p>
+          <p class="t-small">${A.ob.goal} XP a day is ${lessonsFor(A.ob.goal)}.</p>
+        </div>`,
+        A.ob.experience === "new"
+          ? btn("Start lesson 1", "ob-finish", { primary: true, lg: true })
+          : `<div class="gd-stack" style="gap:var(--space-3)">${btn("Take the placement check", "ob-place", { primary: true, lg: true })}${btn("Start from lesson 1", "ob-finish", { variant: "neutral" })}</div>`);
+    },
+  ];
+
+  // ---------- lessons ----------
+  // mode: "lesson" (one unit), "review" (spaced practice), "placement"
+  function startSession(mode, exercises, unit = null) {
+    const items = exercises.map((e) => ({ ...e, bank: e.kind === "parsons" ? shuffleLines(e.lines) : null }));
+    A.lesson = {
+      mode, unit, queue: items.slice(), total: items.length, cleared: 0, graded: 0, firstTry: 0,
+      seen: new Set(), mistakes: 0, cur: null, sel: null, placed: [], text: "", hint: false, fb: null, passed: [], start: Date.now(), combo: 0,
+      xpBefore: A.st?.xp_today ?? 0,
+    };
+    sfx.whoosh();
+    nextItem();
+    go("lesson");
+  }
+  function shuffleLines(lines) {
+    let s = shuffle(lines.map((t, i) => ({ t, i })));
+    if (lines.length > 1 && s.every((x, k) => x.i === k)) s = s.slice(1).concat(s[0]);
+    return s;
+  }
+  function nextItem() {
+    const L = A.lesson;
+    L.step = (L.step || 0) + 1;
+    L.cur = L.queue.shift() || null;
+    L.sel = null; L.placed = []; L.text = ""; L.hint = false; L.fb = null;
+    if (L.cur && L.cur.kind === "parsons") L.cur.bank = shuffleLines(L.cur.lines);
+  }
+
+  async function startLesson(u) {
+    const unit = A.course.units[u];
+    startSession("lesson", unit.exercises, u);
+  }
+  async function startReview() {
+    try {
+      const items = await api(`/api/review?lang=${encodeURIComponent(A.st.lang)}`);
+      if (!items.length) { A.err = "Finish a lesson first, then practice here."; render(); return; }
+      startSession("review", items);
+    } catch (e) { A.err = e.message; render(); }
+  }
+  function startPlacement() {
+    // One predict-style question per unit; stop counting at the first miss.
+    const qs = A.course.units.map((u) => u.exercises.find((e) => e.kind === "choice") || u.exercises.find((e) => e.kind !== "learn")).filter(Boolean);
+    startSession("placement", qs);
+  }
+
+  function grade() {
+    const L = A.lesson, e = L.cur;
+    if (e.kind === "choice") return { ok: L.sel === e.answer };
+    if (e.kind === "parsons") return { ok: L.placed.length === e.lines.length && L.placed.every((p, k) => e.bank[p].t === e.lines[k]) };
+    if (e.kind === "type") return gradeType(e, L.text);
+    if (e.kind === "write") return gradeWrite(e, L.text);
+    return { ok: true };
+  }
+
+  async function check() {
+    const L = A.lesson, e = L.cur;
+    if (!e || L.fb) return;
+    if (e.kind === "learn") { sfx.learn(); advance(); return; }
+    if ((e.kind === "type" || e.kind === "write") && !L.text.trim()) return;
+    const g = grade(), ok = g.ok;
+    const firstTime = !L.seen.has(e.id);
+    L.seen.add(e.id);
+    L.graded++;
+    if (ok && firstTime) L.firstTry++;
+    if (!ok) L.mistakes++;
+    if (L.mode === "placement") L.passed.push({ unit: e.unit, ok });
+    L.combo = ok ? L.combo + 1 : 0;
+    // Which lines of a Parsons answer are wrong, so the feedback can name them.
+    const wrong = e.kind === "parsons" ? L.placed.map((p, k) => (e.bank[p].t === e.lines[k] ? -1 : k)).filter((k) => k >= 0) : [];
+    L.fb = { ok, repeat: !firstTime, wrong, note: g.note || "", near: !!g.near, miss: g.miss || null };
+    render();
+    feedbackFx(ok, L.combo);
+    if (L.mode !== "placement") {
+      try {
+        const before = A.st.hearts;
+        const r = await api("/api/answer", { id: e.id, correct: ok, review: L.mode === "review" });
+        A.st.hearts = r.hearts;
+        const chipEl = root.querySelector(".gd-chip--hearts");
+        const h = chipEl?.querySelector("span:not(.gd-chip__label)");
+        if (h) h.textContent = r.hearts;
+        if (r.hearts < before) { setTimeout(() => sfx.heart(), 260); vfx.play(chipEl, "fx-hurt"); }
+        else if (r.hearts > before) { vfx.play(chipEl, "fx-squash"); vfx.spark(chipEl, getComputedStyle(document.documentElement).getPropertyValue("--cherry-500").trim(), 6); }
+      } catch (_) { /* offline: keep going */ }
+    }
+  }
+
+  // Small, every-answer feedback: a squash on the badge and the tiles, a sound. No particles;
+  // those are saved for the end of a lesson so they still mean something.
+  function feedbackFx(ok, combo) {
+    vfx.play(root.querySelector(".gd-feedback__badge"), "fx-squash");
+    // Tab hops when you're right and just winces when you're not. The answer box
+    // shakes, never the mascot: it's on your side.
+    vfx.play(root.querySelector(".lesson-tab .tab"), ok ? "tab-hop" : "tab-wince");
+    if (ok) {
+      sfx.correct(combo);
+      root.querySelectorAll(".gd-tile--correct").forEach((t, i) => setTimeout(() => vfx.play(t, "fx-pop"), i * 45));
+    } else {
+      sfx.wrong();
+      const bad = root.querySelectorAll(".gd-tile--incorrect");
+      if (bad.length) bad.forEach((t) => vfx.shake(t, 0.55, 9));
+      else vfx.shake(root.querySelector(".zone, .answer-box, .editor"), 0.5, 8);
+    }
+  }
+
+  function advance() {
+    const L = A.lesson, e = L.cur;
+    if (e.kind === "learn" || (L.fb && L.fb.ok)) L.cleared++;
+    else if (L.fb && !L.fb.ok && L.mode !== "placement") {
+      // Mastery: a missed question comes back later in the same lesson.
+      L.queue.push({ ...e });
+    }
+    if (L.mode === "placement") {
+      if (L.fb && !L.fb.ok) return finishPlacement();
+      L.cleared = L.passed.length;
+    }
+    if (L.mode === "lesson" && A.st.hearts <= 0) { go("hearts"); sfx.fail(); return; }
+    nextItem();
+    if (!L.cur) return L.mode === "placement" ? finishPlacement() : finishSession();
+    render();
+  }
+
+  async function finishSession() {
+    const L = A.lesson;
+    const perfect = L.mistakes === 0;
+    const xp = L.mode === "review" ? 10 : 10 + (perfect ? 5 : 0);
+    try {
+      A.st = await api("/api/complete", { lang: A.st.lang, unit: L.mode === "lesson" ? L.unit : undefined, xp });
+      await loadCourse(A.st.lang);
+    } catch (e) { A.err = e.message; }
+    L.result = { xp, acc: L.graded ? Math.round((L.firstTry / new Set([...L.seen]).size) * 100) : 100, perfect };
+    if (L.mode === "lesson") A.justUnlocked = L.unit + 1;
+    go("done");
+    celebrate(L);
+  }
+
+  function celebrate(L) {
+    const r = L.result;
+    const goalNow = A.st.xp_today >= A.st.goal && L.xpBefore < A.st.goal;
+    sfx.complete(r.perfect);
+    setTimeout(() => vfx.play(root.querySelector(".done .tab"), "tab-hop"), 200);
+    root.querySelectorAll("[data-count]").forEach((el) => setTimeout(() => vfx.countUp(el, Number(el.dataset.count), { sound: el.dataset.sound === "1" }), 350));
+    // Confetti only for the rare moments: a lesson with no mistakes, or the daily goal being met.
+    if (r.perfect) setTimeout(() => vfx.confetti(root.querySelector(".xp-big"), 50), 1000);
+    if (goalNow) setTimeout(() => {
+      const note = root.querySelector(".goal-note");
+      sfx.goal(); vfx.play(note, "fx-squash"); vfx.confetti(note, 36);
+    }, r.perfect ? 1700 : 1200);
+  }
+
+  async function finishPlacement() {
+    const L = A.lesson;
+    let n = 0;
+    for (const p of L.passed) { if (p.ok) n++; else break; }
+    n = Math.min(n, A.course.units.length - 1);
+    try {
+      A.st = await api("/api/profile", { start_unit: n, onboarded: true });
+      await loadCourse(A.st.lang);
+    } catch (e) { A.err = e.message; }
+    L.placedAt = n;
+    go("placed");
+    const mark = root.querySelector(".screen .gd-icon");
+    if (n) { sfx.unlock(); vfx.spark(mark, null, 10); } else sfx.learn();
+    vfx.play(mark, "fx-unlock");
+  }
+
+  function lessonView() {
+    const L = A.lesson, e = L.cur;
+    if (!e) return VIEWS.loading();
+    const frac = L.mode === "placement" ? L.passed.length / L.total : L.cleared / L.total;
+    const hearts = L.mode === "placement" ? "" : chip("hearts", A.st.hearts);
+    let body = "";
+    const codeBlock = e.code ? `<pre class="code">${esc(e.code)}</pre>` : "";
+    const locked = !!L.fb;
+    // Tab sits next to every prompt and reacts to the answer.
+    const mood = !L.fb ? "idle" : !L.fb.ok ? "wrong" : L.combo >= 5 && L.combo % 5 === 0 ? "party" : "right";
+    const ask = (h, cls = "t-heading") => `<div class="ask"><div class="lesson-tab">${mascot(mood, 64)}</div><h1 class="${cls}">${inlineCode(h)}</h1></div>`;
+    const typedAttrs = `data-input spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" ${locked ? "readonly" : "data-autofocus"}`;
+    if (e.kind === "learn") {
+      body = `${ask(e.prompt, "t-title")}
+        ${codeBlock}
+        ${e.output != null ? card("", `<div class="output"><span class="term-label">output</span><pre>${esc(e.output)}</pre></div>`, true) : ""}
+        <p class="t-body">${esc(e.explain)}</p>`;
+    } else if (e.kind === "choice") {
+      const opts = e.options.map((o, i) => {
+        let state = "";
+        if (locked && i === e.answer) state = "correct";
+        else if (locked && i === L.sel && !L.fb.ok) state = "incorrect";
+        return tile(i + 1, o, { selected: L.sel === i && !locked, state, data: `data-i="${i}" ${locked ? "disabled" : ""}`, mono: e.mono });
+      }).join("");
+      body = `${L.mode === "placement" ? `<p class="t-small">Placement check. It stops at your first miss.</p>` : ""}
+        ${ask(e.prompt)}${codeBlock}<div class="options" role="group" aria-label="Answers">${opts}</div>`;
+    } else if (e.kind === "parsons") {
+      const placed = L.placed.map((p, k) => tile(k + 1, e.bank[p].t, { action: "unplace", data: `data-k="${k}" ${locked ? "disabled" : ""}`, mono: true,
+        state: locked ? (e.bank[p].t === e.lines[k] ? "correct" : "incorrect") : "" })).join("");
+      const bank = e.bank.map((b, i) => L.placed.includes(i) ? "" : tile("+", b.t, { action: "place", data: `data-i="${i}" ${locked ? "disabled" : ""}`, mono: true })).join("");
+      body = `${ask(e.prompt)}
+        <div class="zone" data-empty="Tap lines below in the right order">${placed}</div>
+        <div class="bank">${bank}</div>`;
+    } else if (e.kind === "type") {
+      // Recall instead of recognition: no options to pick from, the learner produces the output.
+      body = `${ask(e.prompt)}${codeBlock}
+        <label class="gd-card gd-card--leather answer-box ${locked ? (L.fb.ok ? "is-ok" : "is-bad") : ""}"><span class="gd-card__body">
+          <span class="term-label">output</span>
+          <input class="answer-input" ${typedAttrs} value="${esc(L.text)}" placeholder="Type it here" aria-label="What the code prints">
+        </span></label>`;
+    } else if (e.kind === "write") {
+      const ro = (lines) => (lines.length ? `<pre class="editor__ro">${esc(lines.join("\n"))}</pre>` : "");
+      const rows = Math.max(1, L.text.split("\n").length);
+      body = `${ask(e.prompt)}
+        <div class="editor ${locked ? (L.fb.ok ? "is-ok" : "is-bad") : ""}">
+          ${ro(e.before)}
+          <textarea class="editor__slot mono" ${typedAttrs} rows="${rows}" aria-label="Your code" aria-describedby="editor-keys">${esc(L.text)}</textarea>
+          ${ro(e.after)}
+        </div>
+        <div class="editor-foot">
+          ${L.hint ? `<p class="t-small hint">${inlineCode(e.hint)}</p>` : e.hint && !locked ? `<button type="button" class="link-btn" data-action="hint">Show a hint</button>` : "<span></span>"}
+          ${locked ? "" : `<span class="t-small keys" id="editor-keys">Enter to check. Shift + Enter for a new line.</span>`}
+        </div>`;
+    }
+
+    let foot;
+    if (L.fb) {
+      const { ok, repeat, wrong, note, near, miss } = L.fb;
+      const right = e.kind === "choice" ? e.options[e.answer] : e.kind === "parsons" ? e.lines.join("\n") : e.answers?.[0] ?? "";
+      const label = { parsons: "In order", type: "It prints", write: "One way that works" }[e.kind] || "Answer";
+      const noteHtml = note ? `<span class="fb-note">${esc(note)}</span>` : "";
+      const yours = e.kind === "write" && !ok ? `<span class="fb-label">Yours</span><pre class="fb-code mono">${markMiss(L.text, miss)}</pre>` : "";
+      const msg = ok ? noteHtml + esc(e.explain)
+        : `${noteHtml}${yours}<span class="fb-label">${label}</span><pre class="fb-code mono">${esc(right)}</pre>${esc(e.explain)}`;
+      // Titles say what happened, not how great you are. Same answer, same words.
+      const title = ok
+        ? (L.combo === 5 || L.combo === 10 ? `${L.combo} in a row.` : repeat ? "Got it this time." : e.kind === "parsons" ? "Runs in that order." : "Right.")
+        : e.kind === "parsons"
+          ? (wrong.length === 1 ? `Line ${wrong[0] + 1} is out of place.` : `${wrong.length} lines are out of place.`)
+          : near ? "Close." : repeat ? "Still not it." : "Not this one.";
+      foot = `<div class="dock"><div class="gd-feedback ${ok ? "" : "gd-feedback--incorrect"}" role="status">
+          <span class="gd-feedback__badge">${icon(ok ? "check" : "x", 30)}</span>
+          <div class="gd-feedback__text"><p class="gd-feedback__title">${title}</p><div class="gd-feedback__message">${msg}</div></div>
+          ${btn("Continue", "continue", { variant: ok ? "" : "danger", block: false, primary: true })}
+        </div></div>`;
+    } else {
+      const ready = e.kind === "learn" || (e.kind === "choice" && L.sel != null) || (e.kind === "parsons" && L.placed.length === e.lines.length)
+        || ((e.kind === "type" || e.kind === "write") && !!L.text.trim());
+      foot = `<div class="footer">${btn(e.kind === "learn" ? "Got it" : "Check", "check", { disabled: !ready, primary: true })}</div>`;
+    }
+    return `<div class="screen">
+        <div class="topbar">
+          <button class="icon-btn" data-action="quit" aria-label="Quit lesson">${icon("x", 26)}</button>
+          <div class="spacer">${progress(frac)}</div>
+          ${hearts}
+        </div>
+        ${body}
+      </div>${foot}`;
+  }
+
+  // ---------- path ----------
+  const REVIEW_AFTER = [1, 3, 5];
+  function pathView() {
+    const st = A.st, c = A.course;
+    const done = new Set(c.done);
+    const active = c.units.findIndex((u) => !done.has(u.id));
+    const offsets = [0, 56, 84, 56, 0, -56, -84, -56];
+    let k = 0;
+    const steps = [];
+    c.units.forEach((u, i) => {
+      const state = done.has(u.id) ? "done" : i === active ? "active" : "locked";
+      const x = offsets[k++ % offsets.length];
+      // Only the unit you're on gets the big card; the rest are quiet dividers.
+      steps.push(i === active
+        ? `<div class="unit">${card("", `<p class="t-small">Unit ${i + 1} of ${c.units.length}</p><p class="t-heading">${esc(u.title)}</p><p class="t-small">${esc(u.desc)}</p>`, true)}</div>`
+        : `<div class="unit-divider unit-divider--${state}"><span>Unit ${i + 1}</span></div>`);
+      steps.push(`<div class="step" style="--x:${x}px">${state === "active" ? `<div class="bubble">Start</div>` : ""}${node(state, u.title, "lesson", `data-u="${i}"`, done.size / c.units.length)}</div>`);
+      if (REVIEW_AFTER.includes(i)) {
+        const open = done.has(u.id);
+        steps.push(`<div class="step" style="--x:${offsets[k++ % offsets.length]}px">${node(open ? "active" : "locked", "Review", "review", "", 0, "book").replace('class="gd-node-ring"', 'class="gd-node-ring" style="visibility:hidden"')}</div>`);
+      }
+    });
+    const goalFrac = st.xp_today / Math.max(1, st.goal);
+    const allDone = active === -1;
+    return `<div class="screen">
+      <div class="topbar">
+        <button class="gd-tile" data-action="switch" style="width:auto;padding:6px 12px;gap:8px" aria-label="Change language"><span class="gd-tile__key">${esc(c.lang.short)}</span><span class="gd-tile__text">${esc(c.lang.name)}</span></button>
+        <button class="gd-btn gd-btn--sm gd-btn--secondary" data-action="engines"><span class="gd-btn__label">Engines</span></button>
+        <div class="spacer"></div>
+        <div class="chips">${chip("streak", st.streak)}${chip("gems", st.gems)}${chip("hearts", st.hearts)}</div>
+      </div>
+      <section class="gd-card goal"><div class="gd-card__body">
+        <div class="goal-row">${icon("bolt", 28, "gold")}<p class="t-heading spacer">Daily goal</p><p class="t-numeral">${st.xp_today}/${st.goal} XP</p></div>
+        ${progress(goalFrac, true)}
+        <p class="t-small" style="margin-top:var(--space-2)">${goalFrac >= 1 ? "Goal met for today. Keep going if you like." : st.last_day === today() ? `Streak safe for today. ${st.goal - st.xp_today} XP to your goal.` : st.streak ? `Finish a lesson to keep your ${st.streak}-day streak.` : "Finish a lesson to start a streak."}</p>
+      </div></section>
+      ${btn(st.due ? `Practice · ${st.due} due` : "Practice", "review", { variant: "secondary", disabled: !st.learned && !c.done.length })}
+      ${A.err ? `<p class="t-small err" role="alert">${esc(A.err)}</p>` : ""}
+      ${c.lang.note ? `<p class="t-small">${esc(c.lang.note)}</p>` : ""}
+      <div class="path">${steps.join("")}
+        ${allDone ? card("Course complete", `<p class="t-body">You finished every unit in ${esc(c.lang.name)}. Practice keeps it fresh, or start another language.</p>`) : ""}
+      </div>
+      <div class="settings">
+        <label class="gd-toggle"><input class="gd-toggle__input" type="checkbox" role="switch" data-action="theme" ${document.documentElement.dataset.theme === "dark" ? "checked" : ""}><span class="gd-toggle__track"><span class="gd-toggle__knob"></span></span><span class="t-small">Dark mode</span></label>
+        <label class="gd-toggle"><input class="gd-toggle__input" type="checkbox" role="switch" data-action="sound" ${FX.muted ? "" : "checked"}><span class="gd-toggle__track"><span class="gd-toggle__knob"></span></span><span class="t-small">Sound</span></label>
+        <span class="t-small">${chip("xp", st.xp, "total XP")}</span>
+        <button class="link-btn" data-action="reset">Reset progress</button>
+      </div>
+    </div>`;
+  }
+
+  // ---------- engines ----------
+  // Each category has its own engine; its roles are the sub-categories you work in.
+  const roleList = (c) => c.roles.map((r) => (Array.isArray(r) ? { name: r[0], desc: r[1] } : { name: r, desc: "" }));
+  const catById = (id) => A.catalog?.categories.find((c) => c.id === id);
+
+  function enginesView() {
+    const tiles = A.catalog.categories.map((c) =>
+      tile(c.short, c.name, { action: "eng-cat", data: `data-id="${esc(c.id)}"`, sub: `${c.roles.length} roles` })).join("");
+    return `<div class="screen">
+      <div class="topbar"><button class="icon-btn" data-action="to-path" aria-label="Back to lessons">${icon("x", 26)}</button></div>
+      <h1 class="t-title">Engines</h1>
+      <p class="t-body">Pick a field. Each one has its own engine, with 2D and 3D views, where you choose a role to work as. You can build and script games in any of them.</p>
+      <div class="options eng-cats">${tiles}</div>
+    </div>`;
+  }
+
+  function rolesView() {
+    const c = catById(A.eng.cat), cur = A.eng.project.role;
+    const tiles = roleList(c).map((r, i) =>
+      tile(String(i + 1), r.name, { action: "eng-role", data: `data-i="${i}"`, selected: r.name === cur, sub: r.desc })).join("");
+    return `<div class="screen">
+      <div class="topbar"><button class="icon-btn" data-action="engines" aria-label="Back to engines">${icon("x", 26)}</button></div>
+      <p class="t-small">${esc(c.short)} engine</p>
+      <h1 class="t-title">${esc(c.name)}</h1>
+      ${c.note ? `<p class="t-body">${esc(c.note)}</p>` : ""}
+      <p class="t-body">Which role do you want to work as? You can change it later from inside the engine.</p>
+      <div class="eng-roles">${tiles}</div>
+    </div>`;
+  }
+
+  function mountEngine() {
+    const host = root.querySelector("#eng"), e = A.eng, c = catById(e.cat);
+    if (!host || !window.Engine) { if (host) host.innerHTML = `<p class="t-body err">The engine script didn't load. Reload the page.</p>`; return; }
+    Engine.mountUI(host, {
+      category: c, role: e.project.role, roles: roleList(c), project: e.project,
+      save: (p) => api("/api/engine", { cat: e.cat, project: { version: 1, ...p, role: e.project.role } }).catch((err) => console.warn("engine save:", err.message)),
+      onExit: () => { A.dir = "back"; go("engines"); },
+      onRole: (name) => { e.project.role = name; api("/api/engine", { cat: e.cat, project: { version: 1, ...e.project } }).catch(() => {}); },
+    });
+  }
+
+  // ---------- simple screens ----------
+  const VIEWS = {
+    engines: enginesView,
+    roles: rolesView,
+    engine: () => `<div class="screen engine-screen"><div id="eng"></div></div>`,
+    loading: () => `<div class="screen center" aria-busy="true"><span class="caret caret--lg" role="img" aria-label="Loading"></span></div>`,
+    error: () => `<div class="screen center">
+        <h1 class="t-title">Can't reach the Codelingo server</h1>
+        <p class="t-body" style="max-width:360px">Check that codelingo.exe is still running, then try again.</p>
+        <p class="t-small err mono">${esc(A.err)}</p>
+        ${btn("Try again", "reload", { block: false })}
+      </div>`,
+    onboard: () => OB[A.obStep](),
+    switch: () => `<div class="screen"><div class="topbar"><button class="icon-btn" data-action="to-path" aria-label="Close">${icon("x", 26)}</button></div>${langPicker(true)}</div>
+      <div class="footer">${btn("Switch language", "switch-go", { disabled: !A.ob.lang || A.ob.lang === A.st.lang, primary: true })}</div>`,
+    path: pathView,
+    lesson: lessonView,
+    hearts: () => `<div class="screen center">
+        <span style="color:var(--cherry-500)">${icon("heart", 72)}</span>
+        <h1 class="t-title">Out of hearts</h1>
+        <p class="t-body" style="max-width:360px">Each right answer in practice earns one back, and all ${MAX_HEARTS} refill tomorrow. Your answers so far still count toward reviews.</p>
+      </div>
+      <div class="footer gd-stack" style="gap:var(--space-3)">${btn("Practice to earn hearts", "review", { primary: true })}${btn("End lesson", "to-path", { variant: "neutral" })}</div>`,
+    done: () => {
+      const L = A.lesson, r = L.result;
+      const unit = L.mode === "lesson" ? A.course?.units?.[L.unit] : null;
+      const name = unit ? esc(unit.title) : "Lesson";
+      const title = L.mode === "review" ? `${L.total} review${L.total === 1 ? "" : "s"} done.` : r.perfect ? `${name}, no mistakes.` : `${name} done.`;
+      // One number carries the screen; everything else is a line of text under it.
+      return `<div class="screen center done">
+        ${mascot(r.perfect ? "party" : "right", 120)}
+        <h1 class="t-title">${title}</h1>
+        <p class="xp-big" aria-label="${r.xp} XP earned"><span data-count="${r.xp}" data-sound="1">0</span><span class="xp-unit">XP</span></p>
+        <p class="t-body">${r.acc}% first try · ${A.st.streak}-day streak</p>
+        <p class="t-small goal-note">${A.st.xp_today >= A.st.goal ? `Daily goal met: ${A.st.xp_today} of ${A.st.goal} XP.` : `${A.st.goal - A.st.xp_today} XP to today's goal.`}</p>
+      </div>
+      <div class="footer">${btn("Continue", "to-path", { primary: true })}</div>`;
+    },
+    placed: () => {
+      const n = A.lesson.placedAt;
+      return `<div class="screen center">
+        <span style="color:var(--clover-600)">${icon("check", 72)}</span>
+        <h1 class="t-title">${n ? `You can skip ${n} unit${n > 1 ? "s" : ""}` : "Let's start at the beginning"}</h1>
+        <p class="t-body" style="max-width:380px">${n ? `You'll start at "${esc(A.course.units[n].title)}". The units you skipped still show up in practice.` : "The first lessons go quickly when you already know the ideas."}</p>
+      </div>
+      <div class="footer">${btn("Start learning", "lesson-here", { primary: true, data: `data-u="${n}"` })}</div>`;
+    },
+  };
+
+  // ---------- events ----------
+  async function act(action, el) {
+    const L = A.lesson;
+    switch (action) {
+      case "noop": return;
+      case "reload": return boot();
+      case "ob-next":
+        if (A.obStep === 1 && A.ob.lang) await loadCourse(A.ob.lang).catch((e) => (A.err = e.message));
+        A.obStep = Math.min(OB.length - 1, A.obStep + 1); return go("onboard");
+      case "ob-back": A.obStep = Math.max(0, A.obStep - 1); A.dir = "back"; return go("onboard");
+      case "ob-lang": A.ob.lang = el.dataset.id; A.err = ""; sfx.select(); render(); return popSelected();
+      case "ob-set": A.ob[el.dataset.k] = el.dataset.k === "goal" ? Number(el.dataset.v) : el.dataset.v; sfx.select(); render(); return popSelected();
+      case "ob-finish":
+      case "ob-place": {
+        A.st = await api("/api/profile", { lang: A.ob.lang, goal: A.ob.goal, motivation: A.ob.motivation, experience: A.ob.experience, onboarded: action === "ob-finish" });
+        await loadCourse(A.ob.lang);
+        return action === "ob-place" ? startPlacement() : startLesson(0);
+      }
+      case "pick": if (!L.fb) { L.sel = Number(el.dataset.i); sfx.select(); render(); popSelected(); } return;
+      case "place": if (!L.fb) { L.placed.push(Number(el.dataset.i)); sfx.select(); render(); vfx.play(root.querySelector(".zone .gd-tile:last-child"), "fx-pop"); } return;
+      case "unplace": if (!L.fb) { L.placed.splice(Number(el.dataset.k), 1); sfx.unselect(); render(); } return;
+      case "check": return check();
+      case "hint": {
+        if (!L || L.fb) return;
+        L.hint = true;
+        // Swap the link for the hint in place so the editor keeps its caret.
+        el.outerHTML = `<p class="t-small hint">${inlineCode(L.cur.hint)}</p>`;
+        root.querySelector("[data-input]")?.focus();
+        return;
+      }
+      case "continue": return advance();
+      case "quit":
+        if (L.mode === "placement") return finishPlacement();
+        if (L.cleared === 0 || confirm("Quit this lesson? Your answers so far still count toward reviews.")) return go(A.st.onboarded ? "path" : "path");
+        return;
+      case "lesson": case "lesson-here": return startLesson(Number(el.dataset.u));
+      case "review": return startReview();
+      case "to-path":
+        if (!A.st.onboarded) A.st = await api("/api/profile", { onboarded: true });
+        go("path");
+        return unlockFx();
+      case "switch": A.ob.lang = A.st.lang; A.err = ""; return go("switch");
+      case "engines":
+        if (!A.catalog) {
+          const res = await fetch("/catalog.json");
+          if (!res.ok) throw new Error("Couldn't load the list of fields.");
+          A.catalog = await res.json();
+        }
+        if (A.view === "roles") A.dir = "back";
+        return go("engines");
+      case "eng-cat": {
+        const project = await api(`/api/engine?cat=${encodeURIComponent(el.dataset.id)}`);
+        A.eng = { cat: el.dataset.id, project: Array.isArray(project.entities) ? project : { ...project, mode: "2d", entities: [] } };
+        sfx.select();
+        // A field you've worked in before opens straight into its engine.
+        return go(A.eng.project.role ? "engine" : "roles");
+      }
+      case "eng-role":
+        A.eng.project.role = roleList(catById(A.eng.cat))[Number(el.dataset.i)].name;
+        sfx.select();
+        return go("engine");
+      case "switch-go":
+        A.st = await api("/api/profile", { lang: A.ob.lang });
+        await loadCourse(A.ob.lang);
+        return go("path");
+      case "theme": {
+        const dark = el.checked;
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        localStorage.setItem("codelingo-theme", dark ? "dark" : "light");
+        return;
+      }
+      case "sound":
+        FX.setMuted(!el.checked);
+        if (el.checked) sfx.select();
+        return;
+      case "reset":
+        if (!confirm("Reset all progress? Your streak, XP and reviews are cleared.")) return;
+        A.st = await api("/api/reset", {});
+        A.ob = {}; A.obStep = 0; A.course = null;
+        return go("onboard");
+    }
+  }
+
+  const popSelected = () => vfx.play(root.querySelector(".gd-tile--selected"), "fx-pop");
+  // After finishing a unit, the next node on the path lights up with a sound.
+  function unlockFx() {
+    const u = A.justUnlocked; A.justUnlocked = null;
+    if (u == null) return;
+    const n = root.querySelector(`.gd-node[data-u="${u}"]:not([disabled])`);
+    if (!n) return;
+    n.closest(".step")?.scrollIntoView({ block: "center", behavior: "smooth" });
+    setTimeout(() => { sfx.unlock(); vfx.play(n, "fx-unlock"); vfx.spark(n, null, 10); }, 450);
+  }
+
+  // Buttons tick quietly. The ones pressed on every question stay silent: their result
+  // (right, wrong, next screen) already makes a sound.
+  const SILENT = ["check", "continue", "pick", "place", "unplace"];
+  root.addEventListener("click", (ev) => {
+    const el = ev.target.closest("[data-action]");
+    if (!el || el.disabled || el.tagName === "INPUT") return;
+    if (el.matches(".gd-btn, .icon-btn, .link-btn, .gd-node") && !SILENT.includes(el.dataset.action)) sfx.tap();
+    act(el.dataset.action, el).catch((e) => { A.err = e.message; render(); });
+  });
+  root.addEventListener("change", (ev) => {
+    const el = ev.target.closest("input[data-action]");
+    if (el) act(el.dataset.action, el);
+  });
+  root.addEventListener("submit", async (ev) => {
+    const form = ev.target.closest("[data-form=build]");
+    if (!form) return;
+    ev.preventDefault();
+    const name = new FormData(form).get("name").toString().trim();
+    if (!name || A.building) return;
+    A.building = true; A.err = ""; render();
+    try {
+      const { id } = await api("/api/generate", { name });
+      A.langs = await api("/api/languages");
+      A.ob.lang = id;
+    } catch (e) { A.err = e.message; }
+    A.building = false; render();
+  });
+
+  // Typing an answer updates state without re-rendering, so the caret never jumps.
+  let typingTimer = 0;
+  root.addEventListener("input", (ev) => {
+    const el = ev.target, L = A.lesson;
+    if (!el.matches("[data-input]") || !L || L.fb) return;
+    L.text = el.value;
+    if (el.tagName === "TEXTAREA") el.rows = Math.max(1, el.value.split("\n").length);
+    const b = root.querySelector('[data-action="check"]');
+    if (b) b.disabled = !el.value.trim();
+    tabMood("typing");
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => { if (A.lesson && !A.lesson.fb) tabMood("idle"); }, 900);
+  });
+
+  // A small code editor: Tab indents, Shift + Tab outdents, a new line keeps the
+  // indent (and adds one after a line that opens a block). Escape leaves the editor.
+  const insertText = (el, text) => {
+    if (!document.execCommand("insertText", false, text)) {
+      el.setRangeText(text, el.selectionStart, el.selectionEnd, "end");
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  };
+  root.addEventListener("keydown", (ev) => {
+    const el = ev.target;
+    if (!el.matches?.("[data-input]") || ev.isComposing) return;
+    if (ev.key === "Escape") { ev.preventDefault(); el.blur(); return; }
+    if (ev.key === "Enter" && (!ev.shiftKey || el.tagName === "INPUT")) {
+      ev.preventDefault();
+      root.querySelector("[data-primary]:not([disabled])")?.click();
+      return;
+    }
+    if (el.tagName !== "TEXTAREA" || el.readOnly || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const ind = A.course?.lang?.indent || "    ";
+    const v = el.value, s = el.selectionStart;
+    const ls = v.lastIndexOf("\n", s - 1) + 1;
+    if (ev.key === "Tab" && !ev.shiftKey) { ev.preventDefault(); insertText(el, ind); }
+    else if (ev.key === "Tab") {
+      ev.preventDefault();
+      const n = (v.slice(ls).match(new RegExp(`^ {1,${ind.length}}`)) || [""])[0].length;
+      if (!n) return;
+      el.setSelectionRange(ls, ls + n);
+      if (!document.execCommand("delete")) { el.setRangeText("", ls, ls + n, "start"); el.dispatchEvent(new Event("input", { bubbles: true })); }
+      const c = Math.max(ls, s - n); el.setSelectionRange(c, c);
+    } else if (ev.key === "Enter") {
+      ev.preventDefault();
+      const line = v.slice(ls, s);
+      let pad = line.match(/^\s*/)[0];
+      if (/(\{|:|\bdo|\bthen)\s*$/.test(line)) pad += ind;
+      insertText(el, "\n" + pad);
+    }
+  });
+
+  document.addEventListener("keydown", (ev) => {
+    if (ev.target.tagName === "INPUT" || ev.target.tagName === "TEXTAREA" || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (ev.key === "Enter") {
+      const p = root.querySelector("[data-primary]:not([disabled])");
+      if (p) { ev.preventDefault(); p.click(); }
+      return;
+    }
+    const n = Number(ev.key);
+    if (n >= 1 && n <= 9) {
+      const opts = root.querySelectorAll(".options .gd-tile:not([disabled]), .bank .gd-tile:not([disabled])");
+      if (opts[n - 1]) { ev.preventDefault(); opts[n - 1].click(); }
+    }
+    if (ev.key === "Escape" && A.view === "lesson") act("quit");
+  });
+
+  async function boot() {
+    A.view = "loading"; render();
+    try {
+      [A.st, A.langs] = await Promise.all([api("/api/state"), api("/api/languages")]);
+      if (A.st.onboarded && A.st.lang) {
+        await loadCourse(A.st.lang);
+        go("path");
+      } else {
+        A.ob = { lang: A.st.lang || null, goal: A.st.goal || 20 };
+        A.obStep = 0;
+        go("onboard");
+      }
+    } catch (e) { A.err = e.message; go("error"); }
+  }
+  boot();
+})();

@@ -1,0 +1,742 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! Codelingo: learn any programming language, a few minutes a day.
+//!
+//! A small Rust server that holds the curriculum, the spaced-repetition
+//! scheduler and your progress, and serves the Gumdrop-styled web UI.
+
+mod course;
+
+use course::{build, Exercise, LangSpec};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::fs;
+use std::io::Read;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tiny_http::{Header, Method, Request, Response, Server};
+
+const INDEX: &str = include_str!("../static/index.html");
+const APP_JS: &str = include_str!("../static/app.js");
+const FX_JS: &str = include_str!("../static/fx.js");
+const STYLES: &str = include_str!("../static/styles.css");
+const TOKENS: &str = include_str!("../static/tokens.css");
+const BUNDLE: &str = include_str!("../static/bundle.css");
+const BUILTIN: &str = include_str!("languages.json");
+const ENGINE_JS: &str = include_str!("../static/engine.js");
+const CNC_JS: &str = include_str!("../static/cnc.js");
+const CATALOG: &str = include_str!("../static/catalog.json");
+const THREE_MODULE: &str = include_str!("../static/vendor/three.module.js");
+const THREE_CORE: &str = include_str!("../static/vendor/three.core.js");
+const THREE_LICENSE: &str = include_str!("../static/vendor/THREE-LICENSE.txt");
+
+// Category ids become file names, so only short lowercase ids are accepted.
+fn valid_cat(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+const MAX_HEARTS: u32 = 5;
+
+// ---------- progress ----------
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Card {
+    ease: f64,
+    interval: f64, // days
+    due: i64,      // unix seconds
+    reps: u32,
+    lapses: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+struct CourseProg {
+    done: Vec<usize>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(default)]
+struct Progress {
+    onboarded: bool,
+    lang: String,
+    goal: u32,
+    motivation: String,
+    experience: String,
+    xp: u32,
+    xp_today: u32,
+    today: String,
+    streak: u32,
+    last_day: String,
+    hearts: u32,
+    gems: u32,
+    lessons_done: u32,
+    courses: HashMap<String, CourseProg>,
+    cards: HashMap<String, Card>,
+}
+
+impl Default for Progress {
+    fn default() -> Self {
+        Progress {
+            onboarded: false,
+            lang: String::new(),
+            goal: 20,
+            motivation: String::new(),
+            experience: String::new(),
+            xp: 0,
+            xp_today: 0,
+            today: String::new(),
+            streak: 0,
+            last_day: String::new(),
+            hearts: MAX_HEARTS,
+            gems: 0,
+            lessons_done: 0,
+            courses: HashMap::new(),
+            cards: HashMap::new(),
+        }
+    }
+}
+
+impl Progress {
+    /// Start a new day: daily XP resets, hearts refill, a missed day ends the streak.
+    fn roll(&mut self, date: &str) {
+        if date.len() != 10 || date == self.today {
+            return;
+        }
+        self.today = date.to_string();
+        self.xp_today = 0;
+        self.hearts = MAX_HEARTS;
+        if !self.last_day.is_empty() && self.last_day != date && self.last_day != yesterday(date) {
+            self.streak = 0;
+        }
+    }
+
+    fn extend_streak(&mut self, date: &str) {
+        if self.last_day == date {
+            return;
+        }
+        self.streak = if self.last_day == yesterday(date) { self.streak + 1 } else { 1 };
+        self.last_day = date.to_string();
+    }
+
+    /// SM-2 style update: right answers stretch the gap, a miss brings it back soon.
+    fn grade(&mut self, id: &str, correct: bool) {
+        let now = now();
+        let c = self.cards.entry(id.to_string()).or_insert(Card {
+            ease: 2.5,
+            interval: 0.0,
+            due: now,
+            reps: 0,
+            lapses: 0,
+        });
+        if correct {
+            c.reps += 1;
+            c.interval = match c.reps {
+                1 => 1.0,
+                2 => 3.0,
+                _ => (c.interval * c.ease).min(180.0),
+            };
+            c.ease = (c.ease + 0.1).min(3.0);
+            c.due = now + (c.interval * 86400.0) as i64;
+        } else {
+            c.lapses += 1;
+            c.reps = 0;
+            c.interval = 0.0;
+            c.ease = (c.ease - 0.2).max(1.3);
+            c.due = now + 600; // ten minutes
+        }
+    }
+}
+
+fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+// Howard Hinnant's civil-date algorithms, so we need no date crate.
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + if m <= 2 { 1 } else { 0 }, m, d)
+}
+
+fn yesterday(date: &str) -> String {
+    let p: Vec<i64> = date.split('-').filter_map(|x| x.parse().ok()).collect();
+    if p.len() != 3 {
+        return String::new();
+    }
+    let (y, m, d) = civil_from_days(days_from_civil(p[0], p[1], p[2]) - 1);
+    format!("{:04}-{:02}-{:02}", y, m, d)
+}
+
+// ---------- app state ----------
+
+struct App {
+    progress: Progress,
+    langs: Vec<LangSpec>,
+    builtin: usize,
+    data: PathBuf,
+}
+
+impl App {
+    fn load() -> App {
+        let data = PathBuf::from(std::env::var("CODELINGO_DATA").unwrap_or_else(|_| "data".into()));
+        let _ = fs::create_dir_all(data.join("langs"));
+        let mut langs: Vec<LangSpec> = serde_json::from_str(BUILTIN).expect("languages.json is valid");
+        let builtin = langs.len();
+        if let Ok(dir) = fs::read_dir(data.join("langs")) {
+            for e in dir.flatten() {
+                if let Ok(txt) = fs::read_to_string(e.path()) {
+                    if let Ok(spec) = serde_json::from_str::<LangSpec>(&txt) {
+                        if !langs.iter().any(|l| l.id == spec.id) {
+                            langs.push(spec);
+                        }
+                    }
+                }
+            }
+        }
+        let progress = fs::read_to_string(data.join("progress.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
+        App { progress, langs, builtin, data }
+    }
+
+    fn save(&self) {
+        if let Ok(txt) = serde_json::to_string_pretty(&self.progress) {
+            let tmp = self.data.join("progress.json.tmp");
+            if fs::write(&tmp, txt).is_ok() {
+                let _ = fs::rename(&tmp, self.data.join("progress.json"));
+            }
+        }
+    }
+
+    fn spec(&self, id: &str) -> Option<&LangSpec> {
+        self.langs.iter().find(|l| l.id == id)
+    }
+
+    fn state(&self) -> Value {
+        let mut v = serde_json::to_value(&self.progress).unwrap_or(json!({}));
+        v["ai"] = json!(api_key().is_some());
+        if let Some(o) = v.as_object_mut() {
+            o.remove("cards");
+        }
+        v["learned"] = json!(self.progress.cards.len());
+        v["due"] = json!(self.due_count(&self.progress.lang));
+        v
+    }
+
+    fn due_count(&self, lang: &str) -> usize {
+        let t = now();
+        let prefix = format!("{}:", lang);
+        self.progress.cards.iter().filter(|(k, c)| k.starts_with(&prefix) && c.due <= t).count()
+    }
+
+    /// A short interleaved review: due items first, then the shakiest ones.
+    fn review(&self, lang: &str) -> Vec<Exercise> {
+        let Some(spec) = self.spec(lang) else { return vec![] };
+        let units = build(spec, &self.langs);
+        let t = now();
+        let pool: Vec<&Exercise> = units.iter().flat_map(|u| u.exercises.iter()).filter(|e| e.kind != "learn").collect();
+        let mut seen: Vec<(&Exercise, &Card)> =
+            pool.iter().filter_map(|e| self.progress.cards.get(&e.id).map(|c| (*e, c))).collect();
+        let mut picked: Vec<&Exercise> = Vec::new();
+        seen.sort_by_key(|(_, c)| c.due);
+        for (e, c) in &seen {
+            if c.due <= t && picked.len() < 8 {
+                picked.push(e);
+            }
+        }
+        if picked.len() < 8 {
+            seen.sort_by(|a, b| {
+                (a.1.ease, -(a.1.lapses as i64)).partial_cmp(&(b.1.ease, -(b.1.lapses as i64))).unwrap()
+            });
+            for (e, _) in &seen {
+                if picked.len() >= 8 {
+                    break;
+                }
+                if !picked.iter().any(|p| p.id == e.id) {
+                    picked.push(e);
+                }
+            }
+        }
+        if picked.is_empty() {
+            // Nothing practised yet (e.g. placed ahead): draw from units marked done.
+            let done = self.progress.courses.get(lang).map(|c| c.done.clone()).unwrap_or_default();
+            picked = pool.into_iter().filter(|e| done.contains(&e.unit)).take(8).collect();
+        }
+        // Interleave: round-robin across units so neighbouring questions differ.
+        let mut by_unit: Vec<Vec<&Exercise>> = vec![Vec::new(); course::UNIT_TITLES.len()];
+        for e in picked {
+            by_unit[e.unit].push(e);
+        }
+        let mut out = Vec::new();
+        loop {
+            let mut any = false;
+            for bucket in by_unit.iter_mut() {
+                if !bucket.is_empty() {
+                    out.push(bucket.remove(0).clone());
+                    any = true;
+                }
+            }
+            if !any {
+                break;
+            }
+        }
+        out
+    }
+}
+
+// ---------- Claude: build a course for any language ----------
+
+fn api_key() -> Option<String> {
+    std::env::var("ANTHROPIC_API_KEY").ok().filter(|k| !k.trim().is_empty())
+}
+
+fn slug(name: &str) -> String {
+    let s: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            '+' => 'p',
+            '#' => 's',
+            c if c.is_ascii_alphanumeric() => c,
+            _ => '-',
+        })
+        .collect();
+    s.trim_matches('-').to_string()
+}
+
+fn spec_schema() -> Value {
+    let mut props = serde_json::Map::new();
+    for k in [
+        "id", "name", "short", "comment", "print", "decl", "decl_mut", "assign", "if_open", "else_line",
+        "block_close", "indent", "for_open", "add_fn", "call", "list_decl", "list_index", "list_len", "int_div", "note",
+    ] {
+        props.insert(k.into(), json!({ "type": "string" }));
+    }
+    props.insert("index_base".into(), json!({ "type": "integer", "enum": [0, 1] }));
+    let required: Vec<&String> = props.keys().collect();
+    json!({ "type": "object", "properties": props, "required": required, "additionalProperties": false })
+}
+
+fn generate(name: &str, example: &LangSpec) -> Result<LangSpec, String> {
+    let key = api_key().ok_or("Set ANTHROPIC_API_KEY and restart Codelingo to build courses for any language.")?;
+    let example_json = serde_json::to_string_pretty(example).unwrap_or_default();
+    let prompt = format!(
+        "You are filling in a syntax table for a beginner coding course. The course is written once and \
+rendered into each language from this table, so every template must be real, idiomatic, runnable {name} code.\n\n\
+Placeholders: $ = any expression (print), $N = variable name, $V = value, $C = condition, \
+$E = loop end (exclusive, the loop runs i = 0 .. $E-1), $L = last value of i (inclusive), \
+$A/$B = function arguments, $I = list position (already adjusted for index_base). \
+The loop variable must be called i. add_fn defines a function named add that returns a + b (use \\n for new lines, \
+indent its body with the same `indent`). list_decl creates a list named nums from $V (\"4, 7, 9\"). \
+block_close is the line that ends a block (empty string if the language uses indentation). \
+else_line is the full line between the if block and the else block. int_div is exactly what printing 7 / 2 shows. \
+short is a two-character tile label. note is one friendly sentence for a beginner about something distinctive in {name}. \
+If {name} has no direct equivalent of a construct, use the closest idiomatic form.\n\n\
+Here is the table for {ex}:\n{example_json}\n\nNow write the table for: {name}",
+        name = name,
+        ex = example.name,
+        example_json = example_json
+    );
+    let body = json!({
+        "model": "claude-opus-5-5",
+        "max_tokens": 16000,
+        "fallbacks": "default",
+        "output_config": {
+            "effort": "medium",
+            "format": { "type": "json_schema", "schema": spec_schema() }
+        },
+        "messages": [{ "role": "user", "content": prompt }]
+    });
+
+    let tag = format!("codelingo-{}-{}", std::process::id(), now());
+    let dir = std::env::temp_dir();
+    let body_path = dir.join(format!("{tag}-body.json"));
+    let head_path = dir.join(format!("{tag}-headers.txt"));
+    fs::write(&body_path, body.to_string()).map_err(|e| e.to_string())?;
+    // Headers go in a file so the key never shows up in the process list.
+    fs::write(
+        &head_path,
+        format!(
+            "x-api-key: {key}\nanthropic-version: 2026-10-21\nanthropic-beta: server-side-fallback-2026-07-01\ncontent-type: application/json\n"
+        ),
+    )
+    .map_err(|e| e.to_string())?;
+    let out = Command::new("curl")
+        .args(["-sS", "--max-time", "240", "https://api.anthropic.com/v1/messages"])
+        .arg("-H")
+        .arg(format!("@{}", head_path.display()))
+        .arg("--data-binary")
+        .arg(format!("@{}", body_path.display()))
+        .output();
+    let _ = fs::remove_file(&head_path);
+    let _ = fs::remove_file(&body_path);
+    let out = out.map_err(|e| format!("Could not run curl: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("Network error: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    let resp: Value = serde_json::from_slice(&out.stdout).map_err(|_| "Unexpected reply from the Claude API.".to_string())?;
+    if let Some(err) = resp.get("error") {
+        return Err(format!("Claude API: {}", err["message"].as_str().unwrap_or("request failed")));
+    }
+    if resp["stop_reason"] == "refusal" {
+        return Err(format!("Claude declined to build a course for \"{name}\". Try another language."));
+    }
+    let text = resp["content"]
+        .as_array()
+        .and_then(|blocks| blocks.iter().find(|b| b["type"] == "text"))
+        .and_then(|b| b["text"].as_str())
+        .ok_or("The reply had no course in it.")?;
+    let mut spec: LangSpec = serde_json::from_str(text).map_err(|e| format!("The course came back malformed: {e}"))?;
+    let ok = spec.print.contains('$')
+        && spec.decl.contains("$N")
+        && spec.decl.contains("$V")
+        && spec.if_open.contains("$C")
+        && (spec.for_open.contains("$E") || spec.for_open.contains("$L"))
+        && spec.call.contains("$A")
+        && spec.list_decl.contains("$V")
+        && spec.list_index.contains("$I");
+    if !ok {
+        return Err("The generated course was missing pieces. Please try again.".into());
+    }
+    spec.name = name.trim().to_string();
+    spec.id = format!("x-{}", slug(name));
+    if spec.short.chars().count() > 2 {
+        spec.short = spec.short.chars().take(2).collect();
+    }
+    Ok(spec)
+}
+
+// ---------- http ----------
+
+fn query(url: &str) -> HashMap<String, String> {
+    let mut m = HashMap::new();
+    if let Some((_, q)) = url.split_once('?') {
+        for pair in q.split('&') {
+            let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+            m.insert(decode(k), decode(v));
+        }
+    }
+    m
+}
+
+fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < b.len() => {
+                if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                    out.push(v);
+                    i += 2;
+                } else {
+                    out.push(b'%');
+                }
+            }
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn reply(req: Request, status: u16, ctype: &str, body: String) {
+    let h = Header::from_bytes("Content-Type", ctype).unwrap();
+    let nc = Header::from_bytes("Cache-Control", "no-store").unwrap();
+    let _ = req.respond(Response::from_string(body).with_status_code(status).with_header(h).with_header(nc));
+}
+
+fn json_reply(req: Request, v: Value) {
+    reply(req, 200, "application/json", v.to_string());
+}
+
+fn err_reply(req: Request, status: u16, msg: &str) {
+    reply(req, status, "application/json", json!({ "error": msg }).to_string());
+}
+
+fn handle(mut req: Request, app: Arc<Mutex<App>>) {
+    let url = req.url().to_string();
+    let path = url.split('?').next().unwrap_or("/").to_string();
+    let q = query(&url);
+    let method = req.method().clone();
+    let mut body = String::new();
+    if method == Method::Post {
+        // Engine scenes can be larger than progress posts; 4 MB covers a busy scene.
+        let _ = req.as_reader().take(4 << 20).read_to_string(&mut body);
+    }
+    let input: Value = serde_json::from_str(&body).unwrap_or(json!({}));
+    let date = q.get("date").cloned().or_else(|| input["date"].as_str().map(String::from)).unwrap_or_default();
+
+    match (method, path.as_str()) {
+        (Method::Get, "/") | (Method::Get, "/index.html") => reply(req, 200, "text/html; charset=utf-8", INDEX.into()),
+        (Method::Get, "/app.js") => reply(req, 200, "text/javascript; charset=utf-8", APP_JS.into()),
+        (Method::Get, "/fx.js") => reply(req, 200, "text/javascript; charset=utf-8", FX_JS.into()),
+        (Method::Get, "/styles.css") => reply(req, 200, "text/css; charset=utf-8", STYLES.into()),
+        (Method::Get, "/tokens.css") => reply(req, 200, "text/css; charset=utf-8", TOKENS.into()),
+        (Method::Get, "/bundle.css") => reply(req, 200, "text/css; charset=utf-8", BUNDLE.into()),
+        (Method::Get, "/engine.js") => reply(req, 200, "text/javascript; charset=utf-8", ENGINE_JS.into()),
+        (Method::Get, "/cnc.js") => reply(req, 200, "text/javascript; charset=utf-8", CNC_JS.into()),
+        (Method::Get, "/catalog.json") => reply(req, 200, "application/json", CATALOG.into()),
+        (Method::Get, "/vendor/three.module.js") => reply(req, 200, "text/javascript; charset=utf-8", THREE_MODULE.into()),
+        (Method::Get, "/vendor/three.core.js") => reply(req, 200, "text/javascript; charset=utf-8", THREE_CORE.into()),
+        (Method::Get, "/vendor/THREE-LICENSE.txt") => reply(req, 200, "text/plain; charset=utf-8", THREE_LICENSE.into()),
+
+        // One saved scene per category, in data/engine/<cat>.json.
+        (Method::Get, "/api/engine") => {
+            let cat = q.get("cat").cloned().unwrap_or_default();
+            if !valid_cat(&cat) {
+                return err_reply(req, 400, "Unknown category");
+            }
+            let dir = app.lock().unwrap().data.join("engine");
+            let v = fs::read_to_string(dir.join(format!("{cat}.json")))
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .unwrap_or(json!({}));
+            json_reply(req, v);
+        }
+        (Method::Post, "/api/engine") => {
+            let cat = input["cat"].as_str().unwrap_or_default().to_string();
+            if !valid_cat(&cat) || !input["project"].is_object() {
+                return err_reply(req, 400, "Send a category and a project");
+            }
+            let dir = app.lock().unwrap().data.join("engine");
+            let _ = fs::create_dir_all(&dir);
+            let tmp = dir.join(format!("{cat}.json.tmp"));
+            let ok = fs::write(&tmp, input["project"].to_string()).is_ok() && fs::rename(&tmp, dir.join(format!("{cat}.json"))).is_ok();
+            if ok { json_reply(req, json!({ "ok": true })) } else { err_reply(req, 500, "Couldn't save the scene") }
+        }
+
+        (Method::Get, "/api/state") => {
+            let mut a = app.lock().unwrap();
+            a.progress.roll(&date);
+            let v = a.state();
+            json_reply(req, v);
+        }
+        (Method::Get, "/api/languages") => {
+            let a = app.lock().unwrap();
+            let list: Vec<Value> = a
+                .langs
+                .iter()
+                .enumerate()
+                .map(|(i, l)| json!({ "id": l.id, "name": l.name, "short": l.short, "builtin": i < a.builtin }))
+                .collect();
+            json_reply(req, json!(list));
+        }
+        (Method::Get, "/api/course") => {
+            let a = app.lock().unwrap();
+            let id = q.get("lang").cloned().unwrap_or_default();
+            match a.spec(&id) {
+                Some(spec) => {
+                    let units = build(spec, &a.langs);
+                    let done = a.progress.courses.get(&id).map(|c| c.done.clone()).unwrap_or_default();
+                    json_reply(req, json!({ "lang": spec, "units": units, "done": done }));
+                }
+                None => err_reply(req, 404, "Unknown language"),
+            }
+        }
+        (Method::Post, "/api/profile") => {
+            let mut a = app.lock().unwrap();
+            let p = &mut a.progress;
+            if let Some(v) = input["lang"].as_str() {
+                p.lang = v.to_string();
+                p.courses.entry(v.to_string()).or_default();
+            }
+            if let Some(v) = input["goal"].as_u64() {
+                p.goal = v.clamp(5, 200) as u32;
+            }
+            if let Some(v) = input["motivation"].as_str() {
+                p.motivation = v.to_string();
+            }
+            if let Some(v) = input["experience"].as_str() {
+                p.experience = v.to_string();
+            }
+            if let Some(v) = input["onboarded"].as_bool() {
+                p.onboarded = v;
+            }
+            if let Some(n) = input["start_unit"].as_u64() {
+                let lang = p.lang.clone();
+                let c = p.courses.entry(lang).or_default();
+                for u in 0..(n as usize).min(course::UNIT_TITLES.len()) {
+                    if !c.done.contains(&u) {
+                        c.done.push(u);
+                    }
+                }
+            }
+            a.save();
+            let v = a.state();
+            json_reply(req, v);
+        }
+        (Method::Post, "/api/answer") => {
+            let mut a = app.lock().unwrap();
+            a.progress.roll(&date);
+            let id = input["id"].as_str().unwrap_or("").to_string();
+            let correct = input["correct"].as_bool().unwrap_or(false);
+            let review = input["review"].as_bool().unwrap_or(false);
+            if !id.is_empty() {
+                a.progress.grade(&id, correct);
+            }
+            let p = &mut a.progress;
+            if !correct && !review {
+                p.hearts = p.hearts.saturating_sub(1);
+            }
+            if correct && review && p.hearts < MAX_HEARTS {
+                p.hearts += 1; // practice earns hearts back
+            }
+            let hearts = p.hearts;
+            a.save();
+            json_reply(req, json!({ "hearts": hearts }));
+        }
+        (Method::Post, "/api/complete") => {
+            let mut a = app.lock().unwrap();
+            a.progress.roll(&date);
+            let lang = input["lang"].as_str().unwrap_or("").to_string();
+            let xp = input["xp"].as_u64().unwrap_or(0).min(100) as u32;
+            let p = &mut a.progress;
+            if let Some(u) = input["unit"].as_u64() {
+                let c = p.courses.entry(lang).or_default();
+                if !c.done.contains(&(u as usize)) {
+                    c.done.push(u as usize);
+                }
+            }
+            p.xp += xp;
+            p.xp_today += xp;
+            p.gems += 5;
+            p.lessons_done += 1;
+            p.extend_streak(&date);
+            a.save();
+            let v = a.state();
+            json_reply(req, v);
+        }
+        (Method::Get, "/api/review") => {
+            let a = app.lock().unwrap();
+            let lang = q.get("lang").cloned().unwrap_or_else(|| a.progress.lang.clone());
+            json_reply(req, json!(a.review(&lang)));
+        }
+        (Method::Post, "/api/generate") => {
+            let name = input["name"].as_str().unwrap_or("").trim().to_string();
+            if name.is_empty() || name.len() > 40 {
+                return err_reply(req, 400, "Type a language name (up to 40 characters).");
+            }
+            let (existing, example) = {
+                let a = app.lock().unwrap();
+                let lower = name.to_lowercase();
+                let hit = a
+                    .langs
+                    .iter()
+                    .find(|l| l.name.to_lowercase() == lower || l.id == format!("x-{}", slug(&name)) || l.id == lower)
+                    .map(|l| l.id.clone());
+                (hit, a.langs[0].clone())
+            };
+            if let Some(id) = existing {
+                return json_reply(req, json!({ "id": id }));
+            }
+            // The lock is released while Claude writes the course.
+            match generate(&name, &example) {
+                Ok(spec) => {
+                    let mut a = app.lock().unwrap();
+                    let path = a.data.join("langs").join(format!("{}.json", spec.id));
+                    let _ = fs::write(&path, serde_json::to_string_pretty(&spec).unwrap_or_default());
+                    let id = spec.id.clone();
+                    if !a.langs.iter().any(|l| l.id == id) {
+                        a.langs.push(spec);
+                    }
+                    json_reply(req, json!({ "id": id }));
+                }
+                Err(e) => err_reply(req, 502, &e),
+            }
+        }
+        (Method::Post, "/api/reset") => {
+            let mut a = app.lock().unwrap();
+            a.progress = Progress::default();
+            a.progress.roll(&date);
+            a.save();
+            let v = a.state();
+            json_reply(req, v);
+        }
+        _ => err_reply(req, 404, "Not found"),
+    }
+}
+
+/// Serves the app on 127.0.0.1. Tries `want` first, then any free port.
+fn start_server(want: u16) -> (Arc<Server>, u16) {
+    let server = Server::http(("127.0.0.1", want))
+        .or_else(|_| Server::http(("127.0.0.1", 0)))
+        .expect("could not open a local port");
+    let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(want);
+    let server = Arc::new(server);
+    let app = Arc::new(Mutex::new(App::load()));
+    let s = server.clone();
+    std::thread::spawn(move || {
+        for req in s.incoming_requests() {
+            let app = app.clone();
+            std::thread::spawn(move || handle(req, app));
+        }
+    });
+    (server, port)
+}
+
+fn main() {
+    // Run next to the exe, so a double-click finds its data folder.
+    if std::env::var("CODELINGO_DATA").is_err() {
+        if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
+            let _ = std::env::set_current_dir(dir);
+        }
+    }
+    let want = std::env::var("PORT").ok().and_then(|p| p.parse::<u16>().ok()).unwrap_or(8137);
+    let server_only = std::env::args().any(|a| a == "--server");
+    let (_server, port) = start_server(want);
+    if server_only {
+        let ai = if api_key().is_some() { "on" } else { "off (set ANTHROPIC_API_KEY to build any language)" };
+        println!("Codelingo is running at http://localhost:{port}  ·  any-language courses: {ai}");
+        loop { std::thread::park(); }
+    }
+    window::run(&format!("http://127.0.0.1:{port}/"));
+}
+
+mod window {
+    use tao::dpi::LogicalSize;
+    use tao::event::{Event, WindowEvent};
+    use tao::event_loop::{ControlFlow, EventLoop};
+    use tao::window::WindowBuilder;
+    use wry::WebViewBuilder;
+
+    pub fn run(url: &str) {
+        let event_loop = EventLoop::new();
+        let window = WindowBuilder::new()
+            .with_title("Codelingo")
+            .with_inner_size(LogicalSize::new(1180.0, 820.0))
+            .with_min_inner_size(LogicalSize::new(380.0, 560.0))
+            .build(&event_loop)
+            .expect("could not open the window");
+        let _view = WebViewBuilder::new()
+            .with_url(url)
+            .with_devtools(cfg!(debug_assertions))
+            .build(&window)
+            .expect("could not start WebView2. Install the Microsoft Edge WebView2 Runtime.");
+        event_loop.run(move |event, _, flow| {
+            *flow = ControlFlow::Wait;
+            if let Event::WindowEvent { event: WindowEvent::CloseRequested, .. } = event {
+                *flow = ControlFlow::Exit;
+            }
+        });
+    }
+}

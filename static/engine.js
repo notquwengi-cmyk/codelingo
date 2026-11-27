@@ -1,0 +1,607 @@
+// Codelingo engine core. One scene, drawn either flat (2D, front view, Canvas 2D) or in
+// depth (3D, Three.js loaded on first use). Objects can carry a script, so the same scene
+// is something to learn in and something to play. Category kits (CNC, circuits, PLCs...)
+// plug in through Engine.kits in later stages; stage 1 ships the shared core only.
+(() => {
+  "use strict";
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const FX = window.FX || { sfx: new Proxy({}, { get: () => () => {} }) };
+  const RAD = Math.PI / 180;
+  const SHAPES = ["box", "sphere", "cylinder", "plane"];
+  const PALETTE = ["#44a61c", "#2f86cf", "#ffc21a", "#db4453", "#925a2d", "#c8410c", "#8f8068"];
+  const NUM = ["x", "y", "z", "rx", "ry", "rz", "sx", "sy", "sz", "vx", "vy", "vz"];
+
+  let nextId = 1;
+  function makeEntity(p = {}) {
+    const e = { id: nextId++, name: "", shape: "box", color: PALETTE[0], x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1, vx: 0, vy: 0, vz: 0, script: "", ...p };
+    if (!e.name) e.name = `${e.shape}${e.id}`;
+    return e;
+  }
+
+  // ---------- input ----------
+  // Held keys and keys pressed since the last step. axis() reads arrows or WASD.
+  function makeInput() {
+    const held = new Set(), fresh = new Set();
+    return {
+      held, fresh,
+      key: (k) => held.has(k),
+      pressed: (k) => fresh.has(k),
+      axis: (a) => a === "x"
+        ? (held.has("ArrowRight") || held.has("d") ? 1 : 0) - (held.has("ArrowLeft") || held.has("a") ? 1 : 0)
+        : (held.has("ArrowUp") || held.has("w") ? 1 : 0) - (held.has("ArrowDown") || held.has("s") ? 1 : 0),
+    };
+  }
+
+  // Axis-aligned overlap test, ignoring rotation. Good enough for pickups and walls.
+  const touching = (a, b) => a && b && a !== b
+    && Math.abs(a.x - b.x) * 2 < a.sx + b.sx && Math.abs(a.y - b.y) * 2 < a.sy + b.sy && Math.abs(a.z - b.z) * 2 < a.sz + b.sz;
+
+  // ---------- 2D view: front view, x right, y up, nearer z drawn on top ----------
+  function make2D(eng) {
+    const cv = document.createElement("canvas");
+    cv.className = "eng-canvas";
+    const g = cv.getContext("2d");
+    const cam = eng.project.cam2d || (eng.project.cam2d = { x: 0, y: 0, s: 48 });
+    let W = 0, H = 0, dpr = 1;
+    const toScreen = (x, y) => [W / 2 + (x - cam.x) * cam.s, H / 2 - (y - cam.y) * cam.s];
+    const toWorld = (px, py) => [(px - W / 2) / cam.s + cam.x, -(py - H / 2) / cam.s + cam.y];
+    // plane2d "top" looks down the y axis (u = x, v = -z); the default "front" looks down z.
+    const top = () => eng.project.plane2d === "top";
+    const proj = (x, y, z) => (top() ? [x, -z] : [x, y]);
+    const depth = (e) => (top() ? e.y : e.z);
+    const turn = (e) => (top() ? e.ry : e.rz);
+    const extent = (e) => top() ? [e.sx / 2, e.sz / 2] : [e.sx / 2, e.shape === "plane" ? 0.06 : e.sy / 2];
+
+    function hit(px, py) {
+      const [wx, wy] = toWorld(px, py);
+      const list = eng.project.entities.slice().sort((a, b) => depth(b) - depth(a));
+      return list.find((e) => {
+        const c = Math.cos(turn(e) * RAD), s = Math.sin(turn(e) * RAD);
+        const [ex, ey] = proj(e.x, e.y, e.z);
+        const dx = wx - ex, dy = wy - ey;
+        const lx = dx * c + dy * s, ly = -dx * s + dy * c;
+        const [hx, hy] = extent(e);
+        return e.shape === "sphere" ? (lx * lx) / (hx * hx) + (ly * ly) / (hy * hy) <= 1 : Math.abs(lx) <= hx && Math.abs(ly) <= Math.max(hy, 0.15);
+      });
+    }
+
+    function draw() {
+      const r = cv.getBoundingClientRect();
+      dpr = window.devicePixelRatio || 1;
+      if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) {
+        cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+      }
+      W = r.width; H = r.height;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.fillStyle = css("--paper-200"); g.fillRect(0, 0, W, H);
+      // Grid: one line per unit, every fifth a little stronger, the axes strongest.
+      const [x0, y1] = toWorld(0, 0), [x1, y0] = toWorld(W, H);
+      const step = cam.s < 14 ? 5 : 1;
+      g.lineWidth = 1;
+      for (let x = Math.floor(x0 / step) * step; x <= x1; x += step) {
+        const [sx] = toScreen(x, 0);
+        g.strokeStyle = x === 0 ? css("--line") : x % 5 === 0 ? css("--stitch") : css("--paper-300");
+        g.beginPath(); g.moveTo(Math.round(sx) + 0.5, 0); g.lineTo(Math.round(sx) + 0.5, H); g.stroke();
+      }
+      for (let y = Math.floor(y0 / step) * step; y <= y1; y += step) {
+        const [, sy] = toScreen(0, y);
+        g.strokeStyle = y === 0 ? css("--line") : y % 5 === 0 ? css("--stitch") : css("--paper-300");
+        g.beginPath(); g.moveTo(0, Math.round(sy) + 0.5); g.lineTo(W, Math.round(sy) + 0.5); g.stroke();
+      }
+      const ink = css("--ink");
+      for (const e of eng.project.entities.slice().sort((a, b) => depth(a) - depth(b))) {
+        const [sx, sy] = toScreen(...proj(e.x, e.y, e.z));
+        const [hx, hy] = extent(e);
+        g.save();
+        g.translate(sx, sy); g.rotate(-turn(e) * RAD);
+        g.beginPath();
+        const round = e.shape === "sphere" || (top() && e.shape === "cylinder" && !e.rx && !e.rz);
+        if (round) g.ellipse(0, 0, hx * cam.s, hy * cam.s, 0, 0, Math.PI * 2);
+        else if (e.shape === "cylinder") g.roundRect(-hx * cam.s, -hy * cam.s, hx * 2 * cam.s, hy * 2 * cam.s, Math.min(hx * cam.s, 6));
+        else g.rect(-hx * cam.s, -hy * cam.s, hx * 2 * cam.s, Math.max(hy * 2 * cam.s, 2));
+        g.fillStyle = e.color; g.fill();
+        g.lineWidth = 2; g.strokeStyle = "rgba(0,0,0,.28)"; g.stroke();
+        if (e.id === eng.sel) {
+          g.setLineDash([5, 4]); g.lineWidth = 2; g.strokeStyle = css("--focus");
+          g.strokeRect(-hx * cam.s - 5, -hy * cam.s - 5, hx * 2 * cam.s + 10, Math.max(hy * 2 * cam.s, 2) + 10);
+          g.setLineDash([]);
+        }
+        g.restore();
+      }
+      // Overlays: lines a kit draws over the scene (toolpaths), not saved with it.
+      for (const o of eng.overlays) {
+        if (!o.pts || o.pts.length < 2) continue;
+        g.beginPath();
+        o.pts.forEach((p, i) => { const [qx, qy] = toScreen(...proj(p[0], p[1], p[2])); i ? g.lineTo(qx, qy) : g.moveTo(qx, qy); });
+        g.setLineDash(o.dash ? [6, 5] : []); g.lineWidth = o.width || 2; g.strokeStyle = o.color || ink; g.stroke();
+      }
+      g.setLineDash([]);
+      if (!eng.project.entities.length && !eng.overlays.length) {
+        g.fillStyle = css("--ink-muted"); g.font = "600 15px system-ui, sans-serif"; g.textAlign = "center";
+        g.fillText("Empty scene. Add an object from the panel.", W / 2, H / 2 - 24);
+      }
+      g.fillStyle = ink; g.globalAlpha = 0.5; g.font = "600 12px ui-monospace, Consolas, monospace"; g.textAlign = "left";
+      g.fillText(eng.viewNote || `${top() ? "top view  x→  -z↑" : "front view  x→  y↑"}   ${eng.gridNote || "1 square = 1 unit"}`, 10, H - 10); g.globalAlpha = 1;
+    }
+
+    // Left drag moves the picked object, or pans when nothing is picked. Wheel zooms.
+    let drag = null;
+    cv.addEventListener("pointerdown", (ev) => {
+      const r = cv.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top;
+      const e = ev.button === 0 && !eng.playing ? hit(px, py) : null;
+      eng.select(e ? e.id : null);
+      const [wx, wy] = toWorld(px, py);
+      const [ex, ey] = e ? proj(e.x, e.y, e.z) : [0, 0];
+      drag = e ? { e, ox: ex - wx, oy: ey - wy, moved: false } : { pan: true, px, py, cx: cam.x, cy: cam.y };
+      cv.setPointerCapture(ev.pointerId);
+    });
+    cv.addEventListener("pointermove", (ev) => {
+      if (!drag) return;
+      const r = cv.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top;
+      if (drag.pan) { cam.x = drag.cx - (px - drag.px) / cam.s; cam.y = drag.cy + (py - drag.py) / cam.s; eng.dirty(false); return; }
+      const [wx, wy] = toWorld(px, py);
+      // Snap to a quarter unit unless Shift is held, so positions stay readable.
+      const snap = (v) => (ev.shiftKey ? +v.toFixed(2) : Math.round(v * 4) / 4);
+      drag.e.x = snap(wx + drag.ox);
+      if (top()) drag.e.z = -snap(wy + drag.oy); else drag.e.y = snap(wy + drag.oy);
+      drag.moved = true;
+      eng.dirty(true, "move");
+    });
+    cv.addEventListener("pointerup", () => { if (drag?.moved) eng.emit("moved"); drag = null; });
+    cv.addEventListener("wheel", (ev) => {
+      ev.preventDefault();
+      cam.s = Math.min(240, Math.max(6, cam.s * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
+      eng.dirty(false);
+    }, { passive: false });
+    return { el: cv, draw, dispose() {} };
+  }
+
+  // ---------- 3D view: Three.js, orbit with drag, zoom with wheel, click to pick ----------
+  let threeP = null;
+  const loadThree = () => (threeP ||= import("/vendor/three.module.js"));
+
+  async function make3D(eng) {
+    const THREE = await loadThree();
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(window.devicePixelRatio || 1);
+    renderer.domElement.className = "eng-canvas";
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 500);
+    scene.add(new THREE.HemisphereLight(0xfffaf0, 0x8f8068, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+    sun.position.set(4, 8, 6); scene.add(sun);
+    let grid = null;
+    const orbit = eng.project.orbit || (eng.project.orbit = { yaw: 35, pitch: 25, dist: 12, tx: 0, ty: 0, tz: 0 });
+    const geos = {
+      box: new THREE.BoxGeometry(1, 1, 1),
+      sphere: new THREE.SphereGeometry(0.5, 32, 16),
+      cylinder: new THREE.CylinderGeometry(0.5, 0.5, 1, 32),
+      plane: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    };
+    const meshes = new Map();
+    const helper = new THREE.BoxHelper(undefined, 0x1769b0);
+    scene.add(helper);
+    const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+    const lines = new THREE.Group(); scene.add(lines);
+    let linesVer = -1;
+    function syncLines() {
+      if (linesVer === eng.overlayVer) return;
+      linesVer = eng.overlayVer;
+      for (const l of lines.children) { l.geometry.dispose(); l.material.dispose(); }
+      lines.clear();
+      for (const o of eng.overlays) {
+        if (!o.pts || o.pts.length < 2) continue;
+        const geo = new THREE.BufferGeometry().setFromPoints(o.pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+        const opt = { color: new THREE.Color(o.color || "#333"), depthTest: false, transparent: true };
+        const mat = o.dash ? new THREE.LineDashedMaterial({ ...opt, dashSize: 0.25, gapSize: 0.18 }) : new THREE.LineBasicMaterial(opt);
+        const line = new THREE.Line(geo, mat);
+        if (o.dash) line.computeLineDistances();
+        line.renderOrder = 10; lines.add(line);
+      }
+    }
+
+    function sync() {
+      const seen = new Set();
+      for (const e of eng.project.entities) {
+        seen.add(e.id);
+        let m = meshes.get(e.id);
+        if (!m || m.userData.shape !== e.shape) {
+          if (m) { scene.remove(m); m.material.dispose(); }
+          m = new THREE.Mesh(geos[e.shape] || geos.box, new THREE.MeshStandardMaterial({ roughness: 0.45, side: THREE.DoubleSide }));
+          m.userData = { id: e.id, shape: e.shape };
+          meshes.set(e.id, m); scene.add(m);
+        }
+        m.position.set(e.x, e.y, e.z);
+        m.rotation.set(e.rx * RAD, e.ry * RAD, e.rz * RAD);
+        m.scale.set(e.sx || 0.001, e.sy || 0.001, e.sz || 0.001);
+        m.material.color.set(e.color);
+      }
+      for (const [id, m] of meshes) if (!seen.has(id)) { scene.remove(m); m.material.dispose(); meshes.delete(id); }
+      const sm = meshes.get(eng.sel);
+      helper.visible = !!sm;
+      if (sm) helper.setFromObject(sm);
+    }
+
+    function draw() {
+      const el = renderer.domElement, r = el.getBoundingClientRect();
+      if (r.width && (el.width !== Math.round(r.width * renderer.getPixelRatio()) || el.height !== Math.round(r.height * renderer.getPixelRatio()))) {
+        renderer.setSize(r.width, r.height, false);
+        camera.aspect = r.width / r.height; camera.updateProjectionMatrix();
+      }
+      const bg = css("--paper-200");
+      scene.background = new THREE.Color(bg);
+      if (!grid || grid.userData.theme !== document.documentElement.dataset.theme) {
+        if (grid) { scene.remove(grid); grid.dispose(); }
+        grid = new THREE.GridHelper(40, 40, new THREE.Color(css("--line")), new THREE.Color(css("--stitch")));
+        grid.userData.theme = document.documentElement.dataset.theme;
+        scene.add(grid);
+      }
+      const p = orbit.pitch * RAD, y = orbit.yaw * RAD;
+      camera.position.set(orbit.tx + orbit.dist * Math.cos(p) * Math.sin(y), orbit.ty + orbit.dist * Math.sin(p), orbit.tz + orbit.dist * Math.cos(p) * Math.cos(y));
+      camera.lookAt(orbit.tx, orbit.ty, orbit.tz);
+      sync(); syncLines();
+      renderer.render(scene, camera);
+    }
+
+    let drag = null;
+    const el = renderer.domElement;
+    el.addEventListener("pointerdown", (ev) => {
+      drag = { x: ev.clientX, y: ev.clientY, yaw: orbit.yaw, pitch: orbit.pitch, tx: orbit.tx, ty: orbit.ty, tz: orbit.tz, moved: false, pan: ev.button !== 0 || ev.shiftKey };
+      el.setPointerCapture(ev.pointerId);
+    });
+    el.addEventListener("contextmenu", (ev) => ev.preventDefault());
+    el.addEventListener("pointermove", (ev) => {
+      if (!drag) return;
+      const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+      if (!drag.moved) return;
+      if (drag.pan) {
+        // Pan in the camera's own plane so the scene follows the pointer.
+        const k = orbit.dist / 600, yv = orbit.yaw * RAD;
+        orbit.tx = drag.tx - dx * k * Math.cos(yv); orbit.tz = drag.tz + dx * k * Math.sin(yv); orbit.ty = drag.ty + dy * k;
+      } else {
+        orbit.yaw = drag.yaw - dx * 0.4;
+        orbit.pitch = Math.max(-85, Math.min(85, drag.pitch + dy * 0.3));
+      }
+      eng.emit("orbit"); eng.dirty(false);
+    });
+    el.addEventListener("pointerup", (ev) => {
+      if (drag && !drag.moved && ev.button === 0 && !eng.playing) {
+        const r = el.getBoundingClientRect();
+        ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+        ray.setFromCamera(ndc, camera);
+        const h = ray.intersectObjects([...meshes.values()], false)[0];
+        eng.select(h ? h.object.userData.id : null);
+      }
+      drag = null;
+    });
+    el.addEventListener("wheel", (ev) => {
+      ev.preventDefault();
+      orbit.dist = Math.min(150, Math.max(1.5, orbit.dist * (ev.deltaY < 0 ? 1 / 1.1 : 1.1)));
+      eng.dirty(false);
+    }, { passive: false });
+    return { el, draw, dispose() { renderer.dispose(); Object.values(geos).forEach((g) => g.dispose()); } };
+  }
+
+  // ---------- engine ----------
+  function createEngine(project) {
+    const eng = {
+      project, sel: null, playing: false, views: {}, view: null, host: null, listeners: {}, hud: "", time: 0, logs: [],
+      on(ev, fn) { (this.listeners[ev] ||= []).push(fn); },
+      emit(ev, ...a) { (this.listeners[ev] || []).forEach((fn) => fn(...a)); },
+      need: true,
+      overlays: [], overlayVer: 0, gridNote: "", viewNote: "",
+      setOverlays(list) { this.overlays = list; this.overlayVer++; this.need = true; },
+      dirty(changed = true, why = "") { this.need = true; if (changed && !this.playing) this.emit("change", why); },
+      get(id) { return this.project.entities.find((e) => e.id === id); },
+      select(id) { if (this.sel !== id) { this.sel = id; this.emit("select", id); this.need = true; } },
+      add(p) {
+        const n = this.project.entities.length;
+        const e = makeEntity({ color: PALETTE[n % PALETTE.length], x: (n % 5) - 2, ...p });
+        if (e.shape === "plane") Object.assign(e, { y: -0.5, sx: 10, sy: 1, sz: 10, color: "#e6ddca", x: 0 });
+        this.project.entities.push(e); this.select(e.id); this.dirty(true, "add"); return e;
+      },
+      remove(id) { this.project.entities = this.project.entities.filter((e) => e.id !== id); if (this.sel === id) this.select(null); this.dirty(true, "remove"); },
+      async setMode(m) {
+        if (this.playing && m !== this.project.mode) this.stop();
+        this.project.mode = m;
+        try {
+          if (!this.views[m]) this.views[m] = m === "3d" ? await make3D(this) : make2D(this);
+        } catch (err) {
+          this.project.mode = "2d"; this.emit("error", `3D couldn't start: ${err.message}`);
+          this.views["2d"] ||= make2D(this); m = "2d";
+        }
+        this.view = this.views[m];
+        if (this.host) this.host.replaceChildren(this.view.el);
+        this.dirty(true, "mode"); this.emit("mode", m);
+      },
+      mount(host) { this.host = host; if (this.view) host.replaceChildren(this.view.el); this.need = true; },
+      play() {
+        if (this.playing) return;
+        this.snapshot = JSON.stringify(this.project.entities);
+        this.input = makeInput(); this.time = 0; this.hud = ""; this.logs = []; this.first = true;
+        this.scripts = new Map();
+        for (const e of this.project.entities) this.compile(e);
+        this.playing = true; this.acc = 0; this.last = performance.now();
+        this.emit("play");
+      },
+      compile(e) {
+        if (!e.script.trim()) return;
+        try { this.scripts.set(e.id, new Function("self", "dt", "input", "world", `"use strict";\n${e.script}`)); }
+        catch (err) { this.emit("error", `${e.name}: ${err.message}`); }
+      },
+      stop() {
+        if (!this.playing) return;
+        this.playing = false;
+        const sel = this.sel;
+        this.project.entities = JSON.parse(this.snapshot);
+        this.sel = this.get(sel) ? sel : null;
+        this.hud = "";
+        this.emit("stop"); this.need = true;
+      },
+      // Fixed 60 Hz steps so a script behaves the same on any screen.
+      step(dt) {
+        const world = this.world();
+        for (const e of this.project.entities.slice()) {
+          const fn = this.scripts.get(e.id);
+          if (fn) {
+            try { fn(e, dt, this.input, world); }
+            catch (err) { this.scripts.delete(e.id); this.emit("error", `${e.name}: ${err.message}`); }
+          }
+          e.x += e.vx * dt; e.y += e.vy * dt; e.z += e.vz * dt;
+        }
+        this.first = false;
+        this.time += dt;
+        this.input.fresh.clear();
+      },
+      world() {
+        const eng = this;
+        return {
+          get time() { return eng.time; }, get first() { return eng.first; },
+          get text() { return eng.hud; }, set text(v) { eng.hud = String(v); },
+          find: (name) => eng.project.entities.find((e) => e.name === name) || null,
+          all: (prefix = "") => eng.project.entities.filter((e) => e.name.startsWith(prefix)),
+          spawn: (p) => { const e = makeEntity(p); eng.project.entities.push(e); eng.compile(e); return e; },
+          destroy: (e) => { eng.project.entities = eng.project.entities.filter((x) => x !== e); eng.scripts.delete(e?.id); },
+          touching,
+          log: (...a) => { eng.logs.push(a.join(" ")); if (eng.logs.length > 50) eng.logs.shift(); eng.emit("log"); },
+        };
+      },
+      frame(now) {
+        if (this.playing) {
+          this.acc += Math.min(0.25, (now - this.last) / 1000); this.last = now;
+          while (this.acc >= 1 / 60) { this.step(1 / 60); this.acc -= 1 / 60; }
+          this.need = true; this.emit("tick");
+        }
+        if (this.need && this.view && this.host?.isConnected) { this.view.draw(); this.need = false; }
+      },
+      dispose() { Object.values(this.views).forEach((v) => v.dispose()); },
+    };
+    // Ids must stay unique after a reload.
+    nextId = Math.max(nextId, ...project.entities.map((e) => e.id + 1), 1);
+    return eng;
+  }
+
+  // ---------- guide: the engine's own first lesson ----------
+  // These steps teach the engine itself, so they don't depend on any category's facts.
+  const GUIDE = [
+    { t: "Add a box", d: "Press Box in the Objects panel.", ok: (s) => s.added },
+    { t: "Move it", d: "Drag it in the 2D view, or type a new X or Y in the Inspector.", ok: (s) => s.moved },
+    { t: "Look at it in 3D", d: "Switch to 3D, then drag in the view to orbit around it.", ok: (s) => s.orbited },
+    { t: "Give it a script", d: "Paste this into its Script box. It runs 60 times a second while playing.", code: "self.x += input.axis(\"x\") * 5 * dt;\nself.y += input.axis(\"y\") * 5 * dt;", ok: (s) => s.scripted },
+    { t: "Play it", d: "Press Play, then use the arrow keys. Stop puts everything back where it was.", ok: (s) => s.playedMove },
+  ];
+
+  const EXAMPLE = () => ({
+    mode: "2d",
+    entities: [
+      makeEntity({ name: "player", color: "#44a61c", x: -5, y: 0, script: "// Arrow keys or WASD move the player.\nself.x += input.axis(\"x\") * 6 * dt;\nself.y += input.axis(\"y\") * 6 * dt;\nfor (const c of world.all(\"coin\")) {\n  if (world.touching(self, c)) world.destroy(c);\n}\nconst left = world.all(\"coin\").length;\nworld.text = left ? `Coins left: ${left}` : `All coins in ${world.time.toFixed(1)} s`;" }),
+      ...[[-2, 2], [0, -2], [2, 3], [4, 0], [6, -3]].map(([x, y], i) => makeEntity({ name: `coin${i + 1}`, shape: "sphere", color: "#ffc21a", x, y, sx: 0.6, sy: 0.6, sz: 0.6, script: "self.ry += 180 * dt;" })),
+      makeEntity({ name: "floor", shape: "plane", color: "#e6ddca", y: -4.5, sx: 18, sz: 6 }),
+    ],
+  });
+
+  // ---------- UI ----------
+  // mount(host, { category, role, roles, project, save, onExit, onRole })
+  function mountUI(host, opt) {
+    const project = opt.project && Array.isArray(opt.project.entities) ? opt.project : { mode: "2d", entities: [] };
+    project.guide ||= {};
+    const eng = createEngine(project);
+    const G = project.guide;
+    const kit = Engine.kits[opt.category.id];
+    let err = "", raf = 0;
+
+    host.innerHTML = `
+      <div class="eng">
+        <header class="eng-bar">
+          <button type="button" class="icon-btn" data-eng="exit" aria-label="Back to engines"><svg class="gd-icon" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <div class="eng-title"><p class="t-small">${esc(opt.category.name)}</p>
+            <label class="eng-role"><span class="sr-only">Role</span><select data-eng="role">${opt.roles.map((r) => `<option ${r.name === opt.role ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select></label></div>
+          <div class="eng-seg" role="group" aria-label="View">
+            <button type="button" class="gd-btn gd-btn--sm" data-eng="mode" data-m="2d"><span class="gd-btn__label">2D</span></button>
+            <button type="button" class="gd-btn gd-btn--sm" data-eng="mode" data-m="3d"><span class="gd-btn__label">3D</span></button>
+          </div>
+          <button type="button" class="gd-btn gd-btn--sm eng-play" data-eng="play"><span class="gd-btn__label">Play</span></button>
+        </header>
+        <div class="eng-main">
+          <div class="eng-stage"><div class="eng-view"></div><div class="eng-hud mono" hidden></div></div>
+          <p class="eng-status t-small"></p>
+        </div>
+        <aside class="eng-side">
+          <section class="gd-card eng-guide"><div class="gd-card__body"></div></section>
+          <section class="gd-card"><h3 class="gd-card__title">Objects</h3><div class="gd-card__body">
+            <div class="eng-add">${SHAPES.map((s) => `<button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-eng="add" data-s="${s}"><span class="gd-btn__label">${s[0].toUpperCase() + s.slice(1)}</span></button>`).join("")}</div>
+            <ul class="eng-list"></ul>
+            <div class="eng-row"><button type="button" class="link-btn" data-eng="example">Load the example game</button><button type="button" class="link-btn" data-eng="clear">Clear the scene</button></div>
+          </div></section>
+          <section class="gd-card eng-insp"><h3 class="gd-card__title">Inspector</h3><div class="gd-card__body"></div></section>
+          <section class="gd-card eng-ref"><h3 class="gd-card__title">Script reference</h3><div class="gd-card__body t-small">
+            <p>A script runs every step (60 per second) while playing. You get:</p>
+            <ul class="mono"><li>self.x, .y, .z, .rx…, .sx…, .vx…, .color</li><li>dt  seconds per step (1/60)</li><li>input.axis("x" | "y")  -1, 0 or 1</li><li>input.key("Space")  held</li><li>input.pressed("Space")  this step</li><li>world.find(name), world.all(prefix)</li><li>world.spawn({shape, x, y, ...})</li><li>world.destroy(obj), world.touching(a, b)</li><li>world.text = "shown on screen"</li><li>world.time, world.first, world.log(...)</li></ul>
+            <p>Velocity (vx, vy, vz) is added to position every step on its own.</p>
+          </div></section>
+        </aside>
+      </div>`;
+    const $ = (s) => host.querySelector(s);
+    eng.mount($(".eng-view"));
+
+    let saveTimer = 0;
+    const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => opt.save(eng.project), 700); };
+
+    function renderGuide() {
+      const i = GUIDE.findIndex((s) => !s.ok(G));
+      const body = $(".eng-guide .gd-card__body");
+      if (i === -1) {
+        body.innerHTML = `<p class="t-heading">Engine basics done</p><p class="t-small">${kit ? esc(kit.next || "") : `Lessons for ${esc(opt.role)} come in the ${esc(opt.category.short)} stage, after the research for this category is done. Until then this is a free scene: build, script and play.`}</p>`;
+        return;
+      }
+      const s = GUIDE[i];
+      body.innerHTML = `<p class="t-small">Engine basics · step ${i + 1} of ${GUIDE.length}</p>
+        <div class="gd-progress" role="progressbar" aria-valuenow="${Math.round((i / GUIDE.length) * 100)}" aria-valuemin="0" aria-valuemax="100"><div class="gd-progress__fill" style="width:${(i / GUIDE.length) * 100}%"></div></div>
+        <p class="t-heading">${esc(s.t)}</p><p class="t-small">${esc(s.d)}</p>${s.code ? `<pre class="code mono eng-snip">${esc(s.code)}</pre>` : ""}`;
+    }
+    // Ticks a guide flag once, plays the step sound and saves.
+    function flag(k) {
+      if (G[k]) return;
+      const before = GUIDE.findIndex((s) => !s.ok(G));
+      G[k] = true;
+      const after = GUIDE.findIndex((s) => !s.ok(G));
+      if (after !== before) { FX.sfx[after === -1 ? "complete" : "correct"]?.(); renderGuide(); }
+      save();
+    }
+
+    function renderList() {
+      const ul = $(".eng-list");
+      ul.innerHTML = eng.project.entities.map((e) => `<li><button type="button" class="eng-item ${e.id === eng.sel ? "is-sel" : ""}" data-eng="pick" data-id="${e.id}" aria-pressed="${e.id === eng.sel}">
+        <span class="eng-dot" style="background:${esc(e.color)}"></span><span class="mono">${esc(e.name)}</span><span class="t-small">${e.shape}${e.script.trim() ? " · script" : ""}</span></button></li>`).join("")
+        || `<li class="t-small">Nothing yet.</li>`;
+    }
+
+    const field = (k, v, label = k) => `<label class="eng-field"><span>${label}</span><input class="mono" data-k="${k}" type="number" step="0.25" value="${+(+v).toFixed(3)}"></label>`;
+    function renderInspector() {
+      const body = $(".eng-insp .gd-card__body"), e = eng.get(eng.sel);
+      if (!e) { body.innerHTML = `<p class="t-small">Pick an object in the view or the list to edit it.</p>`; return; }
+      body.innerHTML = `
+        <div class="eng-grid2"><label class="eng-field eng-field--wide"><span>Name</span><input class="mono" data-k="name" value="${esc(e.name)}" spellcheck="false"></label>
+          <label class="eng-field"><span>Colour</span><input data-k="color" type="color" value="${esc(e.color)}"></label></div>
+        <label class="eng-field"><span>Shape</span><select data-k="shape">${SHAPES.map((s) => `<option ${s === e.shape ? "selected" : ""}>${s}</option>`).join("")}</select></label>
+        <p class="eng-label t-small">Position</p><div class="eng-grid3">${field("x", e.x)}${field("y", e.y)}${field("z", e.z)}</div>
+        <p class="eng-label t-small">Rotation (degrees)</p><div class="eng-grid3">${field("rx", e.rx, "x")}${field("ry", e.ry, "y")}${field("rz", e.rz, "z")}</div>
+        <p class="eng-label t-small">Size</p><div class="eng-grid3">${field("sx", e.sx, "x")}${field("sy", e.sy, "y")}${field("sz", e.sz, "z")}</div>
+        <p class="eng-label t-small">Velocity (units per second)</p><div class="eng-grid3">${field("vx", e.vx, "x")}${field("vy", e.vy, "y")}${field("vz", e.vz, "z")}</div>
+        <label class="eng-field"><span>Script</span><textarea class="mono eng-script" data-k="script" rows="6" spellcheck="false" placeholder="self.x += input.axis(&quot;x&quot;) * 5 * dt;">${esc(e.script)}</textarea></label>
+        <div class="eng-row"><button type="button" class="link-btn" data-eng="dup">Duplicate</button><button type="button" class="link-btn eng-del" data-eng="del">Delete</button></div>`;
+    }
+
+    function renderBar() {
+      host.querySelectorAll("[data-eng=mode]").forEach((b) => {
+        const on = b.dataset.m === eng.project.mode;
+        b.classList.toggle("gd-btn--secondary", !on); b.setAttribute("aria-pressed", on);
+      });
+      const p = $(".eng-play");
+      p.querySelector(".gd-btn__label").textContent = eng.playing ? "Stop" : "Play";
+      p.classList.toggle("gd-btn--danger", eng.playing);
+      host.querySelector(".eng").classList.toggle("is-playing", eng.playing);
+    }
+    function renderStatus() {
+      const n = eng.project.entities.length;
+      const s = eng.playing ? `Playing · ${eng.time.toFixed(1)} s · ${n} object${n === 1 ? "" : "s"}` : `Editing · ${n} object${n === 1 ? "" : "s"} · ${eng.project.mode === "3d" ? "drag to orbit, Shift + drag to pan, wheel to zoom" : "drag to move, drag empty space to pan, wheel to zoom"}`;
+      const last = eng.logs[eng.logs.length - 1];
+      $(".eng-status").innerHTML = `${esc(s)}${last ? ` · <span class="mono">${esc(last)}</span>` : ""}${err ? `<br><span class="err">${esc(err)}</span>` : ""}`;
+      const hud = $(".eng-hud");
+      hud.hidden = !eng.hud; hud.textContent = eng.hud;
+    }
+    const all = () => { renderBar(); renderList(); renderInspector(); renderStatus(); renderGuide(); };
+
+    eng.on("change", (why) => { renderList(); renderStatus(); if (why === "move") syncInspectorPos(); save(); });
+    eng.on("select", () => { renderList(); renderInspector(); });
+    eng.on("moved", () => flag("moved"));
+    eng.on("orbit", () => { if (eng.project.mode === "3d" && G.moved) flag("orbited"); });
+    eng.on("mode", () => { renderBar(); renderStatus(); });
+    eng.on("play", () => { err = ""; renderBar(); renderStatus(); FX.sfx.tap?.(); });
+    eng.on("stop", () => { renderBar(); renderList(); renderInspector(); renderStatus(); });
+    eng.on("tick", () => {
+      renderStatus();
+      if (!G.playedMove && eng.input.held.size && eng.scripts.size) flag("playedMove");
+    });
+    eng.on("log", renderStatus);
+    eng.on("error", (m) => { err = m; renderStatus(); FX.sfx.wrong?.(); });
+    function syncInspectorPos() {
+      const e = eng.get(eng.sel); if (!e) return;
+      for (const k of ["x", "y"]) { const i = host.querySelector(`.eng-insp [data-k=${k}]`); if (i && document.activeElement !== i) i.value = e[k]; }
+    }
+
+    host.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-eng]");
+      if (!b || b.tagName === "SELECT") return;
+      const a = b.dataset.eng;
+      if (a === "exit") { eng.stop(); clearTimeout(saveTimer); opt.save(eng.project); return opt.onExit(); }
+      if (a === "mode") { eng.setMode(b.dataset.m); FX.sfx.select?.(); return; }
+      if (a === "play") { eng.playing ? eng.stop() : eng.play(); b.blur(); return; }
+      if (a === "add") { if (eng.playing) eng.stop(); eng.add({ shape: b.dataset.s }); flag("added"); FX.sfx.select?.(); renderInspector(); return; }
+      if (a === "pick") { eng.select(Number(b.dataset.id)); return; }
+      if (a === "del") { eng.remove(eng.sel); FX.sfx.unselect?.(); return; }
+      if (a === "dup") { const e = eng.get(eng.sel); if (e) { const c = eng.add({ ...e, id: undefined, name: "", x: e.x + 1 }); c.name = `${e.name}_copy`; renderList(); renderInspector(); } return; }
+      if (a === "example") {
+        if (eng.project.entities.length && !confirm("Replace this scene with the example game?")) return;
+        eng.stop();
+        const ex = EXAMPLE(); eng.project.entities = ex.entities; eng.select(null); eng.dirty(true, "example"); all(); return;
+      }
+      if (a === "clear") { if (!eng.project.entities.length || !confirm("Remove every object from this scene?")) return; eng.stop(); eng.project.entities = []; eng.select(null); eng.dirty(true, "clear"); all(); }
+    });
+    host.addEventListener("change", (ev) => {
+      if (ev.target.dataset.eng === "role") { opt.role = ev.target.value; opt.onRole(ev.target.value); renderGuide(); FX.sfx.select?.(); }
+    });
+    // Inspector edits apply as you type, without re-rendering, so the caret stays put.
+    host.addEventListener("input", (ev) => {
+      const k = ev.target.dataset.k, e = eng.get(eng.sel);
+      if (!k || !e || !ev.target.closest(".eng-insp")) return;
+      if (eng.playing) eng.stop();
+      const v = ev.target.value;
+      if (NUM.includes(k)) { if (v === "" || isNaN(+v)) return; e[k] = +v; if (k === "x" || k === "y") flag("moved"); }
+      else e[k] = v;
+      if (k === "script" && v.trim()) flag("scripted");
+      if (k === "name" || k === "color" || k === "shape" || k === "script") renderList();
+      eng.dirty(true, "edit");
+    });
+    host.addEventListener("keydown", (ev) => {
+      if (ev.target.matches(".eng-script") && ev.key === "Tab" && !ev.shiftKey) {
+        ev.preventDefault(); ev.target.setRangeText("  ", ev.target.selectionStart, ev.target.selectionEnd, "end");
+        ev.target.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+
+    // Game keys go to the scene only while playing and not while typing.
+    const typing = (t) => t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT");
+    const kd = (ev) => {
+      if (!eng.playing || typing(ev.target)) {
+        if (!eng.playing && !typing(ev.target) && ev.key === "Delete" && eng.sel) { ev.preventDefault(); eng.remove(eng.sel); }
+        return;
+      }
+      if (ev.key === "Escape") return eng.stop();
+      const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key === " " ? "Space" : ev.key;
+      if (ev.key.startsWith("Arrow") || ev.key === " ") ev.preventDefault();
+      if (!eng.input.held.has(k)) eng.input.fresh.add(k);
+      eng.input.held.add(k);
+    };
+    const ku = (ev) => { if (!eng.playing) return; const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key === " " ? "Space" : ev.key; eng.input.held.delete(k); };
+    window.addEventListener("keydown", kd);
+    window.addEventListener("keyup", ku);
+    const ro = new ResizeObserver(() => (eng.need = true));
+    ro.observe($(".eng-view"));
+
+    const loop = (now) => { if (!host.isConnected) return cleanup(); eng.frame(now); raf = requestAnimationFrame(loop); };
+    function cleanup() {
+      cancelAnimationFrame(raf); ro.disconnect();
+      window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku);
+      eng.dispose();
+    }
+    eng.setMode(project.mode === "3d" ? "3d" : "2d").then(() => { all(); raf = requestAnimationFrame(loop); });
+    kit?.mount?.(eng, host, opt);
+    return eng;
+  }
+
+  const Engine = { createEngine, mountUI, kits: {}, GUIDE, touching };
+  window.Engine = Engine;
+})();

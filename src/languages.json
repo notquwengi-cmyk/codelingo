@@ -1,0 +1,101 @@
+[
+  {
+    "id": "python", "name": "Python", "short": "Py", "comment": "#",
+    "print": "print($)", "decl": "$N = $V", "decl_mut": "$N = $V", "assign": "$N = $V",
+    "if_open": "if $C:", "else_line": "else:", "block_close": "", "indent": "    ",
+    "for_open": "for i in range($E):",
+    "add_fn": "def add(a, b):\n    return a + b", "call": "add($A, $B)",
+    "list_decl": "nums = [$V]", "list_index": "nums[$I]", "list_len": "len(nums)", "index_base": 0,
+    "int_div": "3.5", "note": "Python uses indentation instead of curly braces to group code."
+  },
+  {
+    "id": "javascript", "name": "JavaScript", "short": "JS", "comment": "//",
+    "print": "console.log($);", "decl": "const $N = $V;", "decl_mut": "let $N = $V;", "assign": "$N = $V;",
+    "if_open": "if ($C) {", "else_line": "} else {", "block_close": "}", "indent": "  ",
+    "for_open": "for (let i = 0; i < $E; i++) {",
+    "add_fn": "function add(a, b) {\n  return a + b;\n}", "call": "add($A, $B)",
+    "list_decl": "const nums = [$V];", "list_index": "nums[$I]", "list_len": "nums.length", "index_base": 0,
+    "int_div": "3.5", "note": "JavaScript runs in every web browser. Lines usually end with a semicolon."
+  },
+  {
+    "id": "rust", "name": "Rust", "short": "Rs", "comment": "//",
+    "print": "println!(\"{}\", $);", "decl": "let $N = $V;", "decl_mut": "let mut $N = $V;", "assign": "$N = $V;",
+    "if_open": "if $C {", "else_line": "} else {", "block_close": "}", "indent": "    ",
+    "for_open": "for i in 0..$E {",
+    "add_fn": "fn add(a: i32, b: i32) -> i32 {\n    a + b\n}", "call": "add($A, $B)",
+    "list_decl": "let nums = vec![$V];", "list_index": "nums[$I]", "list_len": "nums.len()", "index_base": 0,
+    "int_div": "3", "note": "Rust code lives inside fn main() { }. We show just the lines that matter."
+  },
+  {
+    "id": "java", "name": "Java", "short": "Jv", "comment": "//",
+    "print": "System.out.println($);", "decl": "int $N = $V;", "decl_mut": "int $N = $V;", "assign": "$N = $V;",
+    "if_open": "if ($C) {", "else_line": "} else {", "block_close": "}", "indent": "    ",
+    "for_open": "for (int i = 0; i < $E; i++) {",
+    "add_fn": "static int add(int a, int b) {\n    return a + b;\n}", "call": "add($A, $B)",
+    "list_decl": "int[] nums = {$V};", "list_index": "nums[$I]", "list_len": "nums.length", "index_base": 0,
+    "int_div": "3", "note": "Java statements live inside a main method. We show just the lines that matter."
+  },
+  {
+    "id": "cpp", "name": "C++", "short": "C+", "comment": "//",
+    "print": "std::cout << $ << \"\\n\";", "decl": "int $N = $V;", "decl_mut": "int $N = $V;", "assign": "$N = $V;",
+    "if_open": "if ($C) {", "else_line": "} else {", "block_close": "}", "indent": "    ",
+    "for_open": "for (int i = 0; i < $E; i++) {",
+    "add_fn": "int add(int a, int b) {\n    return a + b;\n}", "call": "add($A, $B)",
+    "list_decl": "std::vector<int> nums = {$V};", "list_index": "nums[$I]", "list_len": "nums.size()", "index_base": 0,
+    "int_div": "3", "note": "C++ statements live inside int main() { }. We show just the lines that matter."
+  },
+  {
+    "id": "go", "name": "Go", "short": "Go", "comment": "//",
+    "print": "fmt.Println($)", "decl": "$N := $V", "decl_mut": "$N := $V", "assign": "$N = $V",
+    "if_open": "if $C {", "else_line": "} else {", "block_close": "}", "indent": "    ",
+    "for_open": "for i := 0; i < $E; i++ {",
+    "add_fn": "func add(a int, b int) int {\n    return a + b\n}", "call": "add($A, $B)",
+    "list_decl": "nums := []int{$V}", "list_index": "nums[$I]", "list_len": "len(nums)", "index_base": 0,
+    "int_div": "3", "note": "Go code lives inside func main() { }. We show just the lines that matter."
+  },
+  {
+    "id": "csharp", "name": "C#", "short": "C#", "comment": "//",
+    "print": "Console.WriteLine($);", "decl": "int $N = $V;", "decl_mut": "int $N = $V;", "assign": "$N = $V;",
+    "if_open": "if ($C) {", "else_line": "} else {", "block_close": "}", "indent": "    ",
+    "for_open": "for (int i = 0; i < $E; i++) {",
+    "add_fn": "static int add(int a, int b) {\n    return a + b;\n}", "call": "add($A, $B)",
+    "list_decl": "int[] nums = {$V};", "list_index": "nums[$I]", "list_len": "nums.Length", "index_base": 0,
+    "int_div": "3", "note": "C# statements live inside a Main method (or a top-level program)."
+  },
+  {
+    "id": "ruby", "name": "Ruby", "short": "Rb", "comment": "#",
+    "print": "puts $", "decl": "$N = $V", "decl_mut": "$N = $V", "assign": "$N = $V",
+    "if_open": "if $C", "else_line": "else", "block_close": "end", "indent": "  ",
+    "for_open": "$E.times do |i|",
+    "add_fn": "def add(a, b)\n  a + b\nend", "call": "add($A, $B)",
+    "list_decl": "nums = [$V]", "list_index": "nums[$I]", "list_len": "nums.length", "index_base": 0,
+    "int_div": "3", "note": "Ruby blocks close with the word end instead of a curly brace."
+  },
+  {
+    "id": "lua", "name": "Lua", "short": "Lu", "comment": "--",
+    "print": "print($)", "decl": "local $N = $V", "decl_mut": "local $N = $V", "assign": "$N = $V",
+    "if_open": "if $C then", "else_line": "else", "block_close": "end", "indent": "  ",
+    "for_open": "for i = 0, $L do",
+    "add_fn": "function add(a, b)\n  return a + b\nend", "call": "add($A, $B)",
+    "list_decl": "local nums = {$V}", "list_index": "nums[$I]", "list_len": "#nums", "index_base": 1,
+    "int_div": "3.5", "note": "Lua tables (lists) start counting at 1, not 0."
+  },
+  {
+    "id": "swift", "name": "Swift", "short": "Sw", "comment": "//",
+    "print": "print($)", "decl": "let $N = $V", "decl_mut": "var $N = $V", "assign": "$N = $V",
+    "if_open": "if $C {", "else_line": "} else {", "block_close": "}", "indent": "    ",
+    "for_open": "for i in 0..<$E {",
+    "add_fn": "func add(_ a: Int, _ b: Int) -> Int {\n    return a + b\n}", "call": "add($A, $B)",
+    "list_decl": "let nums = [$V]", "list_index": "nums[$I]", "list_len": "nums.count", "index_base": 0,
+    "int_div": "3", "note": "Swift uses let for values that never change and var for ones that do."
+  },
+  {
+    "id": "kotlin", "name": "Kotlin", "short": "Kt", "comment": "//",
+    "print": "println($)", "decl": "val $N = $V", "decl_mut": "var $N = $V", "assign": "$N = $V",
+    "if_open": "if ($C) {", "else_line": "} else {", "block_close": "}", "indent": "    ",
+    "for_open": "for (i in 0 until $E) {",
+    "add_fn": "fun add(a: Int, b: Int): Int {\n    return a + b\n}", "call": "add($A, $B)",
+    "list_decl": "val nums = listOf($V)", "list_index": "nums[$I]", "list_len": "nums.size", "index_base": 0,
+    "int_div": "3", "note": "Kotlin uses val for values that never change and var for ones that do."
+  }
+]

@@ -1,0 +1,40 @@
+# Codelingo
+
+Learn to code in any language, a few minutes a day. Codelingo is a desktop app: a Rust server (tiny_http) holds the course, the spaced-repetition scheduler and your progress, and a native window (wry/tao) shows a Gumdrop-styled UI.
+
+## Run
+
+    cargo run --release
+
+This opens the Codelingo window. The UI is also served at http://localhost:8137. Progress is saved in `data/progress.json`.
+
+- `PORT`: the port to listen on (default 8137)
+- `CODELINGO_DATA`: the data folder (default `data`)
+- `ANTHROPIC_API_KEY`: optional. Turns on "any other language": the Claude API writes a syntax table for the language, and the same curriculum renders from it. Generated languages are saved in `data/langs/`.
+
+If you build inside a very deep folder on Windows and hit "The system cannot find the path specified", set `CARGO_TARGET_DIR` to a short path.
+
+## Teaching methods built in
+
+- Worked example first, then faded practice: predict the output, fill the blank, build the code (Parsons problems), and typed and written answers.
+- Retrieval practice with immediate, elaborated feedback. The correct answer is always shown.
+- Mastery: a missed question comes back later in the same lesson.
+- Spaced repetition (SM-2 style) with interleaved review across units.
+- Small lessons and gentle motivation: streak, daily XP goal, and hearts you earn back by practising.
+- Placement check for people who already code.
+
+## Engines
+
+There is a learning engine for each of 12 fields (CNC, mechanical, CAD, electrical, embedded, software, automation, manufacturing, computer science, vehicles, testing and hybrid careers). In each engine you pick a role, switch between 2D and 3D views, and build and script small scenes or games.
+
+The CNC engine adds a kit:
+
+- A G-code simulator with a controller switch (Fanuc-style, Haas and LinuxCNC mills; Fanuc lathe systems A, B and C, Haas and LinuxCNC lathes). It checks for crashes, rapids into stock, missing feed rates and other common mistakes, and supports roughing, finishing and threading cycles.
+- Lessons for all 37 CNC roles: a shared core (drawings, measurement, shop math, safety, G-code) plus specialist units, with multiple-choice, numeric, typed and simulator questions. Lessons that rest on gaps in the research are marked.
+- A speeds and feeds calculator.
+
+The simulator is for learning. Always prove out a program on a real machine following its manual.
+
+## Third-party code
+
+Three.js (MIT) is vendored in `static/vendor/` with its licence.

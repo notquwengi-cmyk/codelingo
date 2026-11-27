@@ -1,0 +1,5 @@
+/target/
+codelingo.exe
+*.exe
+*.WebView2/
+/data/

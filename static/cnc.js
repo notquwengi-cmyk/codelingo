@@ -1,0 +1,1411 @@
+// CNC kit for the CNC engine: a G-code simulator with a controller dialect switch,
+// crash checks, a speeds-and-feeds calculator, and lessons for every CNC role.
+// Facts come from reports/CNC machining roles and curriculum.md. A lesson that rests
+// on a gap in that research says so on its first screen.
+(() => {
+  "use strict";
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const sfx = (n) => { try { window.FX?.sfx?.[n]?.(); } catch (_) {} };
+  const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const fmt = (v, d = 4) => (Math.abs(v) < 1e-9 ? 0 : v).toFixed(d);
+  const PI = Math.PI, RAD = PI / 180;
+
+  // ---------- controls ----------
+  const DIALECTS = {
+    mill: [
+      { id: "fanuc", name: "Fanuc-style mill", note: "Uses the Haas mill codes. The research found no Fanuc mill manual, so check the differences on a real Fanuc." },
+      { id: "haas", name: "Haas mill" },
+      { id: "linuxcnc", name: "LinuxCNC mill" },
+    ],
+    lathe: [
+      { id: "fanuc-a", name: "Fanuc lathe, G-code system A" },
+      { id: "fanuc-b", name: "Fanuc lathe, G-code system B" },
+      { id: "fanuc-c", name: "Fanuc lathe, G-code system C" },
+      { id: "haas", name: "Haas lathe (system A codes)" },
+      { id: "linuxcnc", name: "LinuxCNC lathe" },
+    ],
+  };
+  const isFanuc = (d) => d.startsWith("fanuc");
+
+  // G number -> [function, modal group]. Group "x" is one-shot (Fanuc group 00).
+  function gmap(machine, dialect) {
+    const m = {
+      0: ["RAPID", "mot"], 1: ["LINE", "mot"], 2: ["CW", "mot"], 3: ["CCW", "mot"], 4: ["DWELL", "x"],
+      17: ["XY", "pl"], 18: ["ZX", "pl"], 19: ["YZ", "pl"], 28: ["HOME", "x"], 53: ["MACH", "x"],
+      40: ["COMP0", "comp"], 41: ["COMPL", "comp"], 42: ["COMPR", "comp"], 80: ["CANCEL", "mot"],
+    };
+    for (let i = 54; i <= 59; i++) m[i] = ["WCS", "wcs"];
+    const put = (o) => Object.assign(m, o);
+    if (machine === "mill") {
+      put({ 20: ["INCH", "un"], 21: ["MM", "un"], 43: ["TLO", "tlo"], 44: ["TLO", "tlo"], 49: ["TLO0", "tlo"],
+        90: ["ABS", "dist"], 91: ["INC", "dist"], 94: ["PERMIN", "feed"], 95: ["PERREV", "feed"], 98: ["RETINIT", "ret"], 99: ["RETR", "ret"], 92: ["SETCOORD", "x"] });
+      for (const c of [73, 81, 82, 83, 84, 85, 86, 89]) m[c] = ["CYC", "mot"];
+      if (dialect === "linuxcnc") { m["59.1"] = m["59.2"] = m["59.3"] = ["WCS", "wcs"]; put({ 96: ["CSS", "css"], 97: ["RPM", "css"] }); }
+      return m;
+    }
+    put({ 96: ["CSS", "css"], 97: ["RPM", "css"] });
+    if (dialect === "fanuc-a" || dialect === "haas") {
+      put({ 20: ["INCH", "un"], 21: ["MM", "un"], 32: ["THREAD", "mot"], 50: ["SETCOORD", "x"], 70: ["FINISH", "x"], 71: ["ROUGH", "x"], 72: ["ROUGHF", "x"],
+        73: ["PATTERN", "x"], 74: ["PECKF", "x"], 75: ["GROOVE", "x"], 76: ["THREADM", "x"], 90: ["OD", "mot"], 92: ["THREADC", "mot"], 94: ["FACEC", "mot"],
+        98: ["PERMIN", "feed"], 99: ["PERREV", "feed"] });
+      if (dialect === "haas") for (let i = 110; i <= 129; i++) m[i] = ["WCS", "wcs"], (m[154] = ["WCS", "wcs"]);
+    } else if (dialect === "fanuc-b") {
+      put({ 20: ["INCH", "un"], 21: ["MM", "un"], 33: ["THREAD", "mot"], 92: ["SETCOORD", "x"], 70: ["FINISH", "x"], 71: ["ROUGH", "x"], 72: ["ROUGHF", "x"],
+        73: ["PATTERN", "x"], 74: ["PECKF", "x"], 75: ["GROOVE", "x"], 76: ["THREADM", "x"], 77: ["OD", "mot"], 78: ["THREADC", "mot"], 79: ["FACEC", "mot"],
+        90: ["ABS", "dist"], 91: ["INC", "dist"], 94: ["PERMIN", "feed"], 95: ["PERREV", "feed"], 98: ["RETNOOP", "ret"], 99: ["RETNOOP", "ret"] });
+    } else if (dialect === "fanuc-c") {
+      put({ 70: ["INCH", "un"], 71: ["MM", "un"], 33: ["THREAD", "mot"], 92: ["SETCOORD", "x"], 72: ["FINISH", "x"], 73: ["ROUGH", "x"], 74: ["ROUGHF", "x"],
+        75: ["PATTERN", "x"], 76: ["PECKF", "x"], 77: ["GROOVE", "x"], 78: ["THREADM", "x"], 20: ["OD", "mot"], 21: ["THREADC", "mot"], 24: ["FACEC", "mot"],
+        90: ["ABS", "dist"], 91: ["INC", "dist"], 94: ["PERMIN", "feed"], 95: ["PERREV", "feed"], 98: ["RETNOOP", "ret"], 99: ["RETNOOP", "ret"] });
+    } else {
+      put({ 7: ["DIAM", "diam"], 8: ["RADIUS", "diam"], 20: ["INCH", "un"], 21: ["MM", "un"], 33: ["THREAD", "mot"], 76: ["THREADM", "x"],
+        43: ["TLO", "tlo"], 49: ["TLO0", "tlo"], 90: ["ABS", "dist"], 91: ["INC", "dist"], 94: ["PERMIN", "feed"], 95: ["PERREV", "feed"],
+        98: ["RETNOOP", "ret"], 99: ["RETNOOP", "ret"], 70: ["NOSIM", "x"], 71: ["NOSIM", "x"], 72: ["NOSIM", "x"] });
+      for (const c of [73, 81, 82, 83, 84, 85, 86, 89]) m[c] = ["NOSIM", "x"];
+    }
+    return m;
+  }
+  const CYCLE_NAMES = { 81: "drill", 82: "drill with dwell", 83: "peck drill", 73: "chip-break drill", 84: "tap", 85: "bore, feed out", 86: "bore, spindle stop", 89: "bore with dwell, feed out" };
+
+  // ---------- parser ----------
+  const WORD = /([A-Z])\s*([+-]?(?:\d+\.?\d*|\.\d+))/y;
+  function parseLine(raw) {
+    let s = raw.replace(/\([^)]*\)/g, " ");
+    const semi = s.indexOf(";"); if (semi >= 0) s = s.slice(0, semi);
+    s = s.trim().toUpperCase();
+    if (!s || s === "%") return null;
+    const b = { g: [], m: [], w: {}, dot: {}, skip: false };
+    if (s.includes("(")) return { err: "A comment is open. Close it with )." };
+    if (s[0] === "/") { b.skip = true; s = s.slice(1); }
+    let i = 0;
+    while (i < s.length) {
+      if (s[i] === " " || s[i] === "\t") { i++; continue; }
+      WORD.lastIndex = i;
+      const mt = WORD.exec(s);
+      if (!mt) return { err: `Can't read "${s.slice(i, i + 12)}". Every word is a letter and a number, like X1.5.` };
+      const L = mt[1], v = parseFloat(mt[2]);
+      if (L === "G") b.g.push({ n: String(+v), v });
+      else if (L === "M") b.m.push(Math.round(v));
+      else {
+        if (L in b.w) return { err: `${L} appears twice in one block.` };
+        b.w[L] = v; b.dot[L] = mt[2].includes(".");
+      }
+      i = WORD.lastIndex;
+    }
+    return b;
+  }
+
+  // ---------- interpreter ----------
+  function defaults(machine) {
+    return machine === "mill"
+      ? { machine: "mill", dialect: "haas", units: "inch", stock: { w: 4, d: 3, h: 1, zero: "corner", tool: 0.5 }, program: "", blockDelete: false, done: {} }
+      : { machine: "lathe", dialect: "fanuc-a", units: "inch", stock: { dia: 2, len: 3 }, program: "", blockDelete: false, done: {} };
+  }
+  function homeOf(cfg) {
+    const inch = cfg.units === "inch";
+    if (cfg.machine === "mill") return { x: 0, y: 0, z: inch ? 5 : 125 };
+    return { x: (cfg.stock.dia + (inch ? 4 : 100)) / 2, z: inch ? 4 : 100 };
+  }
+  function stockBox(cfg) {
+    const s = cfg.stock;
+    if (cfg.machine === "mill") {
+      const cx = s.zero === "corner" ? s.w / 2 : 0, cy = s.zero === "corner" ? s.d / 2 : 0;
+      return { x0: cx - s.w / 2, x1: cx + s.w / 2, y0: cy - s.d / 2, y1: cy + s.d / 2, z0: -s.h, z1: 0, cx, cy };
+    }
+    return { r: s.dia / 2, z0: -s.len, z1: 0 };
+  }
+
+  function run(src, cfg) {
+    const mill = cfg.machine === "mill", D = cfg.dialect;
+    const G = gmap(cfg.machine, D);
+    const lines = src.split(/\r?\n/);
+    const issues = [], segs = [], snaps = [], holes = [];
+    const once = new Set();
+    const box = stockBox(cfg), home = homeOf(cfg);
+    const stockInch = cfg.units === "inch";
+    let time = 0, ended = false, stopped = false;
+    const say = (level, line, msg, key) => { if (key) { if (once.has(key)) return; once.add(key); } issues.push({ level, line, msg }); };
+    const st = {
+      pos: mill ? { ...home } : { x: home.x, z: home.z },
+      motion: "RAPID", plane: mill ? "XY" : "ZX", progInch: stockInch, inc: false, feedMode: mill ? "PERMIN" : "PERREV",
+      F: 0, S: 0, spindle: 0, cool: false, T: 0, comp: "COMP0", tlo: false, needTLO: false, wcs: false,
+      cyc: null, cycNum: 0, ret: "RETINIT", css: false, clamp: 0, diam: D !== "linuxcnc", lcyc: null, rough: null, thread1: null,
+      set: { un: false, dist: false, feed: false }, firstComp: false,
+    };
+    const blocks = [];
+    lines.forEach((raw, ln) => {
+      const b = parseLine(raw);
+      if (!b) return;
+      b.line = ln + 1;
+      blocks.push(b);
+    });
+    // cv: program units -> stock units
+    const cv = () => (st.progInch === stockInch ? 1 : st.progInch ? 25.4 : 1 / 25.4);
+    const inside = (p) => {
+      const e = 1e-4;
+      if (mill) return p[0] > box.x0 + e && p[0] < box.x1 - e && p[1] > box.y0 + e && p[1] < box.y1 - e && p[2] < -e && p[2] > box.z0 + e;
+      return p[0] < -e && p[0] > box.z0 + e && Math.abs(p[1]) < box.r - e;
+    };
+    const P = (pos) => (mill ? [pos.x, pos.y, pos.z] : [pos.z, pos.x]);
+    const rpmAt = (r) => {
+      if (!st.css) return st.S;
+      const d = (2 * Math.abs(r)) / cv();
+      let rpm = d > 1e-9 ? ((st.progInch ? 12 : 1000) * st.S) / (PI * d) : Infinity;
+      if (st.clamp) rpm = Math.min(rpm, st.clamp);
+      return rpm;
+    };
+    let ghost = false, cur = null;
+
+    function addSeg(type, pts, opts = {}) {
+      if (pts.length < 2) return;
+      const seg = { type, pts, line: cur.line, si: snaps.length };
+      if (!ghost) {
+        if (type === "rapid" && !opts.nocheck) {
+          const a = pts[0], z = pts[pts.length - 1];
+          const retract = mill ? z[2] > a[2] && Math.abs(z[0] - a[0]) < 1e-9 && Math.abs(z[1] - a[1]) < 1e-9
+            : (Math.abs(z[0] - a[0]) < 1e-9 && Math.abs(z[1]) > Math.abs(a[1])) || (Math.abs(z[1] - a[1]) < 1e-9 && z[0] > a[0]);
+          if (!retract) for (let i = 1; i <= 24; i++) {
+            const t = i / 24, p = a.map((v, k) => v + (z[k] - v) * t);
+            if (inside(p)) {
+              seg.crash = p;
+              say("crash", cur.line, "Rapid move into the stock. At full rapid speed this is a crash. Feed into material with G1 instead. (Codelingo doesn't track material already cut away, so a rapid through a finished pocket is flagged too.)");
+              stopped = true; break;
+            }
+          }
+        }
+        if (type !== "rapid" && !st.spindle && pts.some(inside)) say("warn", cur.line, "Feeding into the stock with the spindle off. Start it with M03 or M04 first.", "spoff" + cur.line);
+        if (mill && type !== "rapid" && pts.some((p) => p[2] < box.z0 - 1e-6 && p[0] > box.x0 && p[0] < box.x1 && p[1] > box.y0 && p[1] < box.y1))
+          say("warn", cur.line, "The tool goes below the bottom of the stock, into whatever holds the part.", "below");
+        if (type !== "rapid" && !opts.notime) {
+          let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(...pts[i].map((v, k) => v - pts[i - 1][k]));
+          const rmid = mill ? 0 : (pts[0][1] + pts[pts.length - 1][1]) / 2;
+          const per = opts.lead != null ? opts.lead * cv() : st.F * cv();
+          const rate = opts.lead != null || st.feedMode === "PERREV" ? per * rpmAt(rmid) : per;
+          if (rate > 0 && isFinite(rate)) time += len / rate;
+        }
+      }
+      segs.push(ghost ? { ...seg, type: "contour" } : seg);
+    }
+    function moveTo(type, to, opts) {
+      const a = P(st.pos); Object.assign(st.pos, to); const z = P(st.pos);
+      if (a.some((v, k) => Math.abs(v - z[k]) > 1e-9)) addSeg(type, [a, z], opts);
+    }
+    // axes of the active plane: [a, b, third] keys, and centre-offset letters
+    function planeAxes() {
+      if (!mill) return { a: "z", b: "x", c: null, ia: "K", ib: "I" };
+      if (st.plane === "XY") return { a: "x", b: "y", c: "z", ia: "I", ib: "J" };
+      if (st.plane === "ZX") return { a: "z", b: "x", c: "y", ia: "K", ib: "I" };
+      return { a: "y", b: "z", c: "x", ia: "J", ib: "K" };
+    }
+    function arc(cw, to, w) {
+      const ax = planeAxes(), s = st.pos, u = cv();
+      const a0 = s[ax.a], b0 = s[ax.b], a1 = to[ax.a] ?? a0, b1 = to[ax.b] ?? b0;
+      let ca, cb;
+      const tolR = stockInch ? 0.002 : 0.05;
+      const same = Math.hypot(a1 - a0, b1 - b0) < 1e-7;
+      if ("R" in w) {
+        const R = w.R * u, d = Math.hypot(a1 - a0, b1 - b0);
+        if (same) return err("An R arc can't draw a full circle. Use I, J or K for a full circle.");
+        if (d > 2 * Math.abs(R) + 1e-7) return err(`The arc's end point is ${fmt(d, 4)} away, more than the diameter 2R allows. Check R or the end point.`);
+        const h = Math.sqrt(Math.max(0, R * R - (d / 2) ** 2)), ma = (a0 + a1) / 2, mb = (b0 + b1) / 2;
+        const na = -(b1 - b0) / d, nb = (a1 - a0) / d;
+        const cands = [[ma + na * h, mb + nb * h], [ma - na * h, mb - nb * h]];
+        const pick = cands.find(([pa, pb]) => { const sw = sweep(cw, a0 - pa, b0 - pb, a1 - pa, b1 - pb, false); return R > 0 ? sw <= PI + 1e-9 : sw > PI - 1e-9; }) || cands[0];
+        [ca, cb] = pick;
+        const swDeg = sweep(cw, a0 - ca, b0 - cb, a1 - ca, b1 - cb, false) / RAD;
+        if (swDeg > 165 && swDeg < 195) say("warn", cur.line, `This R arc sweeps ${swDeg.toFixed(0)} degrees. Between 165 and 195 degrees an R arc's centre is numerically unstable (NIST). Use I, J or K instead.`);
+      } else {
+        const ia = (w[ax.ia] ?? 0) * u, ib = (w[ax.ib] ?? 0) * u;
+        if (!(ax.ia in w) && !(ax.ib in w)) return err(`An arc needs R, or the centre offsets ${ax.ia} and ${ax.ib} for this plane.`);
+        // lathe: I is a radius increment even in diameter mode
+        ca = a0 + ia; cb = b0 + ib;
+        const r0 = Math.hypot(a0 - ca, b0 - cb), r1 = Math.hypot(a1 - ca, b1 - cb);
+        if (Math.abs(r0 - r1) > tolR) return err(`The arc's start radius (${fmt(r0)}) and end radius (${fmt(r1)}) don't match. Check the centre offsets.`);
+      }
+      const sw = sweep(cw, a0 - ca, b0 - cb, a1 - ca, b1 - cb, same && !("R" in w));
+      const n = Math.max(2, Math.ceil(sw / (5 * RAD)));
+      const t0 = Math.atan2(b0 - cb, a0 - ca), r0 = Math.hypot(a0 - ca, b0 - cb), r1 = Math.hypot(a1 - ca, b1 - cb);
+      const c0 = ax.c ? s[ax.c] : 0, c1 = ax.c ? to[ax.c] ?? c0 : 0;
+      const pts = [P(s)];
+      for (let i = 1; i <= n; i++) {
+        const f = i / n, th = t0 + (cw ? -1 : 1) * sw * f, r = r0 + (r1 - r0) * f;
+        const q = { ...s }; q[ax.a] = ca + r * Math.cos(th); q[ax.b] = cb + r * Math.sin(th); if (ax.c) q[ax.c] = c0 + (c1 - c0) * f;
+        pts.push(P(q));
+      }
+      Object.assign(st.pos, to);
+      addSeg("feed", pts);
+    }
+    function sweep(cw, sa, sb, ea, eb, full) {
+      if (full) return 2 * PI;
+      const t0 = Math.atan2(sb, sa), t1 = Math.atan2(eb, ea);
+      let d = cw ? t0 - t1 : t1 - t0;
+      while (d <= 1e-9) d += 2 * PI;
+      while (d > 2 * PI + 1e-9) d -= 2 * PI;
+      return d;
+    }
+    function err(msg) { say("error", cur.line, msg); stopped = true; }
+
+    // target position from the block's axis words
+    function target(b, hasAxis, uwNotMove) {
+      const w = b.w, u = cv(), t = {};
+      if (mill) {
+        for (const k of ["X", "Y", "Z"]) if (k in w) { hasAxis.v = true; t[k.toLowerCase()] = st.inc ? st.pos[k.toLowerCase()] + w[k] * u : w[k] * u; }
+        return t;
+      }
+      const dm = st.diam ? 0.5 : 1;
+      const incX = D === "fanuc-b" || D === "fanuc-c" || D === "linuxcnc" ? st.inc : false;
+      if ("X" in w) { hasAxis.v = true; t.x = incX ? st.pos.x + w.X * u * dm : w.X * u * dm; }
+      if ("Z" in w) { hasAxis.v = true; t.z = incX ? st.pos.z + w.Z * u : w.Z * u; }
+      if ("U" in w || "W" in w) {
+        if (D === "linuxcnc") say("warn", b.line, "In LinuxCNC, U and W are separate axes, not incremental X and Z. Use G91 for incremental moves. Codelingo ignores them here.", "uwlcnc");
+        else {
+          if (!uwNotMove && (D === "fanuc-b" || D === "fanuc-c")) say("warn", b.line, "Systems B and C use G91 for incremental moves. Check whether your control also accepts U and W.", "uwbc");
+          if ("U" in w) { hasAxis.v = true; t.x = (t.x ?? st.pos.x) + w.U * u * 0.5; }
+          if ("W" in w) { hasAxis.v = true; t.z = (t.z ?? st.pos.z) + w.W * u; }
+        }
+      }
+      return t;
+    }
+    const findN = (n) => blocks.findIndex((x) => x.w.N === n);
+
+    function exec(bi) {
+      const b = blocks[bi]; cur = b;
+      if (b.err) return err(b.err);
+      if (b.skip && cfg.blockDelete) return;
+      const w = b.w, u = cv();
+      if ("O" in w && b.g.length === 0 && Object.keys(w).length <= 2) return;
+      // G words -> functions, one per modal group
+      const fns = {}, oneShot = [];
+      let cycG = 0;
+      for (const g of b.g) {
+        const d = G[g.n];
+        if (!d) {
+          if (isFanuc(D)) return err(`G${g.n}: IMPROPER G-CODE. A Fanuc raises alarm PS0010 for a code it doesn't have.`);
+          return err(`Codelingo doesn't know G${g.n} for this control. A real control may have it; check its manual.`);
+        }
+        const [fn, grp] = d;
+        if (grp === "x") { oneShot.push({ fn, n: g.n }); continue; }
+        if (fns[grp]) {
+          if (isFanuc(D)) say("warn", b.line, `G${fns[grp].n} and G${g.n} are in the same modal group. A Fanuc uses the last one, G${g.n}.`);
+          else return err(`G${fns[grp].n} and G${g.n} are in the same modal group. This control raises an error.`);
+        }
+        fns[grp] = { fn, n: g.n };
+        if (fn === "CYC") cycG = +g.n;
+      }
+      // F S T and M before motion
+      if ("F" in w) st.F = w.F;
+      if (fns.un) {
+        const toInch = fns.un.fn === "INCH";
+        if (st.set.un && toInch !== st.progInch) say("warn", b.line, "The units change in the middle of the program. Every later number is read in the new units.");
+        st.progInch = toInch; st.set.un = true;
+      }
+      if (fns.feed) { st.feedMode = fns.feed.fn; st.set.feed = true; }
+      if (fns.css) st.css = fns.css.fn === "CSS";
+      if ("S" in w && !oneShot.some((o) => o.fn === "SETCOORD")) st.S = w.S;
+      if (fns.css?.fn === "CSS" && D === "linuxcnc" && "D" in w) st.clamp = w.D;
+      if ("T" in w) {
+        st.T = w.T;
+        if (!mill && w.T >= 100) say("info", b.line, `T${String(Math.round(w.T)).padStart(4, "0")}: tool ${Math.floor(w.T / 100)} with offset ${Math.round(w.T % 100)}. On a lathe the T word picks the turret station and its offset together.`, "tword");
+      }
+      for (const m of b.m) {
+        if (m === 3 || m === 4) st.spindle = m;
+        else if (m === 5) st.spindle = 0;
+        else if (m === 6) { if (mill) st.needTLO = true; }
+        else if (m === 8) st.cool = true;
+        else if (m === 9) st.cool = false;
+        else if (m === 98 || m === 99) say("warn", b.line, `M${m} (subprograms) isn't simulated.`, "sub");
+        else if (![0, 1, 2, 30].includes(m)) say("info", b.line, `M${m} isn't simulated.`, "m" + m);
+      }
+      if (st.css && (st.spindle || b.m.includes(3) || b.m.includes(4)) && !st.clamp && !oneShot.some((o) => o.fn === "SETCOORD"))
+        say("warn", b.line, `G96 with no maximum RPM. As the tool nears the centre the RPM climbs toward the machine's limit. Set a clamp first with ${D === "linuxcnc" ? "the D word on G96" : D === "fanuc-a" || D === "haas" ? "G50 S" : "G92 S"}.`, "clamp");
+      if (fns.pl) {
+        st.plane = fns.pl.fn;
+        if (!mill && st.plane !== "ZX") return err(`G${fns.pl.n} picks a plane a 2-axis lathe doesn't have. Lathes work in G18.`);
+      }
+      if (fns.dist) { st.inc = fns.dist.fn === "INC"; st.set.dist = true; }
+      if (fns.diam) st.diam = fns.diam.fn === "DIAM";
+      if (fns.wcs) { st.wcs = true; say("info", b.line, "Codelingo keeps one work zero, so G54 to G59 (and the extra offsets) all point at the stock zero.", "wcs"); }
+      if (fns.tlo) { st.tlo = fns.tlo.fn === "TLO"; if (st.tlo) { if (!("H" in w) && mill) say("warn", b.line, "G43 without an H word. Say which offset to use, for example G43 H01.", "noh"); st.needTLO = false; } }
+      if (fns.ret) { if (fns.ret.fn === "RETNOOP") say("info", b.line, `In ${D === "linuxcnc" ? "LinuxCNC" : "systems B and C"}, G98 and G99 are canned-cycle return codes, not feed modes. Nothing to draw here.`, "retnoop"); else st.ret = fns.ret.fn; }
+      if (fns.comp) {
+        if (fns.comp.fn !== "COMP0") st.firstComp = true;
+        st.comp = fns.comp.fn;
+        say("info", b.line, "The path drawn is the programmed line. Codelingo doesn't draw the cutter-compensation offset.", "compdraw");
+      }
+
+      const hasAxis = { v: false };
+      const uwNotMove = oneShot.some((o) => ["ROUGH", "ROUGHF", "PATTERN", "DWELL"].includes(o.fn));
+      const to = target(b, hasAxis, uwNotMove);
+
+      // one-shot codes
+      for (const o of oneShot) {
+        if (o.fn === "DWELL") {
+          let sec = 0;
+          if (D === "linuxcnc") sec = w.P ?? 0;
+          else if ("X" in w || "U" in w) sec = w.X ?? w.U;
+          else if ("P" in w) { sec = w.P / 1000; if (b.dot.P) say("warn", b.line, "Fanuc-style P dwell is in milliseconds and takes no decimal point. Use X for seconds.", "pdot"); else if (D === "haas") say("info", b.line, "Read as milliseconds, as in Haas's 2000 workbook. Check your control.", "haasp"); }
+          time += sec / 60;
+          return snap();
+        }
+        if (o.fn === "SETCOORD") {
+          if ("S" in w && !mill) st.clamp = w.S;
+          if (["X", "Y", "Z", "U", "W"].some((k) => k in w)) say("info", b.line, `G${o.n} coordinate setting isn't simulated. Codelingo uses one work zero.`, "setc");
+          return snap();
+        }
+        if (o.fn === "HOME") return goHome(b, to, hasAxis.v);
+        if (o.fn === "MACH") {
+          if (st.comp !== "COMP0") return err("G53 with cutter or nose-radius compensation still on. Cancel it with G40 first.");
+          if ("Z" in w && Math.abs(w.Z) < 1e-9) moveTo("rapid", { z: home.z }, { nocheck: true });
+          if (["X", "Y"].some((k) => k in w)) say("info", b.line, "G53 X and Y moves aren't simulated. Codelingo doesn't model machine coordinates.", "g53");
+          return snap();
+        }
+        if (o.fn === "NOSIM") { say("warn", b.line, `Codelingo doesn't simulate G${o.n} on this control yet. The block is skipped.`); return snap(); }
+        if (["ROUGH", "ROUGHF", "PATTERN"].includes(o.fn)) return roughCycle(bi, o);
+        if (o.fn === "FINISH") return finishCycle(bi);
+        if (o.fn === "PECKF" || o.fn === "GROOVE") { say("warn", b.line, `G${o.n} (${o.fn === "PECKF" ? "face peck drilling" : "grooving"}) isn't simulated. The block is skipped.`); return snap(); }
+        if (o.fn === "THREADM") return threadMulti(b, to, hasAxis.v);
+      }
+
+      // motion
+      const mot = fns.mot;
+      if (mot) {
+        if (mot.fn === "CANCEL") { st.cyc = null; st.lcyc = null; st.motion = "LINE_IDLE"; }
+        else if (mot.fn === "CYC") { if (!st.cyc || st.cycNum !== cycG) st.cyc = { Z: null, R: null, Q: 0, initZ: st.pos.z }; st.cycNum = cycG; st.motion = "CYC"; }
+        else { st.cyc = null; st.motion = mot.fn; if (!["OD", "THREADC", "FACEC"].includes(mot.fn)) st.lcyc = null; }
+      }
+      if (mill && st.needTLO && "Z" in w && st.motion !== "CYC") { say("warn", b.line, `Z move after a tool change with no G43 H. The control doesn't know this tool's length.${D === "linuxcnc" ? " LinuxCNC's M6 doesn't apply it either." : ""}`, "tlo" + st.T); st.needTLO = false; }
+
+      if (st.motion === "CYC" && (hasAxis.v || (mot && mot.fn === "CYC") || "R" in w)) millCycle(b, to);
+      else if (["OD", "THREADC", "FACEC"].includes(st.motion) && hasAxis.v) latheCycle(b, to, st.motion);
+      else if (hasAxis.v) {
+        let m = st.motion;
+        if (m === "LINE_IDLE") m = "RAPID_IDLE";
+        if (m === "RAPID_IDLE") return err("An axis move after G80 with no motion code. Add G00 or G01.");
+        if ((m === "LINE" || m === "CW" || m === "CCW") && !st.F) return err("Feed rate is zero. Set F before the first G01, G02 or G03.");
+        if (m !== "RAPID" && st.feedMode === "PERREV" && m !== "THREAD") {
+          const big = st.progInch ? 1 : 25;
+          if (st.F >= big) say("warn", b.line, `F${st.F} per revolution at S${Math.round(st.S)} is ${Math.round(st.F * st.S)} ${st.progInch ? "inches" : "mm"} a minute. That looks like a per-minute feed in per-rev mode. (Codelingo's own rule of thumb.)`, "bigF" + st.F);
+        }
+        if (st.firstComp && m !== "RAPID" && mill) {
+          const len = Math.hypot((to.x ?? st.pos.x) - st.pos.x, (to.y ?? st.pos.y) - st.pos.y);
+          if (len < (cfg.stock.tool || 0) / 2 - 1e-9) say("warn", b.line, "The move that turns on cutter compensation is shorter than the cutter's radius. The lead-in must be at least one radius long.");
+          st.firstComp = false;
+        } else if (st.firstComp && mill) st.firstComp = false;
+        if (m === "RAPID") {
+          const a = P(st.pos);
+          const dz = mill ? (to.z ?? st.pos.z) - st.pos.z : 0;
+          const xyMove = mill ? ("x" in to && to.x !== st.pos.x) || ("y" in to && to.y !== st.pos.y) : false;
+          if (mill && dz < -1e-9 && xyMove) say("info", b.line, "This rapid moves Z down and X or Y together. On many machines the axes don't arrive at the same time, so the path isn't straight. Move X and Y first, then Z.", "dogleg");
+          if (!mill && "x" in to && "z" in to && Math.abs(to.x - st.pos.x) > 1e-9 && Math.abs(to.z - st.pos.z) > 1e-9) {
+            const near = (r, z) => Math.abs(r) < box.r + (stockInch ? 0.25 : 6) && z < (stockInch ? 0.25 : 6);
+            if (near(st.pos.x, st.pos.z) || near(to.x, to.z)) say("info", b.line, "This rapid moves X and Z together near the stock. The axes may not arrive together, so the path may not be the straight line drawn.", "dogleg");
+          }
+          void a;
+          moveTo("rapid", to);
+        } else if (m === "LINE") moveTo("feed", to);
+        else if (m === "CW" || m === "CCW") arc(m === "CW", to, w);
+        else if (m === "THREAD") {
+          if (!("F" in w) && !st.F) return err("Threading needs F, the lead.");
+          moveTo("thread", to, { lead: st.F });
+        }
+      }
+      if (stopped) return;
+      for (const m of b.m) {
+        if (m === 0) {
+          if (D === "haas") { st.spindle = 0; st.cool = false; say("info", b.line, "M00 stops the program. On a Haas it also stops the spindle and coolant.", "m0"); }
+          else if (D === "linuxcnc") say("info", b.line, "M0 pauses the program. In LinuxCNC the spindle and coolant keep running.", "m0");
+          else say("info", b.line, "M00 stops the program until Cycle Start.", "m0");
+        }
+        if (m === 2 || m === 30) {
+          if (st.comp !== "COMP0") return err(`M${m} with compensation still on. Cancel it with G40 before the end.`);
+          ended = true;
+        }
+      }
+      snap();
+    }
+    function snap() { if (!ghost) snaps.push({ line: cur.line, pos: { ...st.pos }, F: st.F, S: st.css ? rpmAt(st.pos.x) : st.S, css: st.css, t: time, n: segs.length }); }
+
+    function goHome(b, to, any) {
+      if (st.comp !== "COMP0") return err("G28 with cutter or nose-radius compensation still on. Cancel it with G40 first.");
+      if (!any) { say("info", b.line, "G28 with no axis words doesn't move anything."); return snap(); }
+      if (mill && !st.inc) say("warn", b.line, "G28 in G90 goes through the point you give first. G28 Z0 in G90 drops to the part top before going home. Haas programs write G28 G91 Z0.", "g28abs");
+      moveTo("rapid", to, { nocheck: false });
+      if (stopped) return;
+      const h = {};
+      for (const k of Object.keys(to)) h[k] = home[k];
+      moveTo("rapid", h, { nocheck: true });
+      say("info", b.line, `Home is drawn at ${mill ? `Z${fmt(home.z, 1)} above the part` : `X${fmt(home.x * 2, 1)} Z${fmt(home.z, 1)}`}. Codelingo's choice; a real machine's home depends on its travel.`, "home");
+      snap();
+    }
+
+    function millCycle(b, to) {
+      const w = b.w, u = cv(), c = st.cyc, g = st.cycNum;
+      if ("R" in w) c.R = st.inc ? c.initZ + w.R * u : w.R * u;
+      if ("Z" in w) c.Zraw = w.Z * u;
+      if ("Q" in w) c.Q = Math.abs(w.Q * u);
+      if (c.R == null) return err(`G${g} needs R, the plane the drill rapids down to.`);
+      if (c.Zraw == null) return err(`G${g} needs Z, the bottom of the hole.`);
+      const Zb = st.inc ? c.R + c.Zraw : c.Zraw;
+      if ((g === 83 || g === 73) && !c.Q) return err(`G${g} needs Q, the peck depth.`);
+      const reps = Math.max(1, Math.round(w.L ?? w.K ?? 1));
+      const xy = { x: to.x ?? st.pos.x, y: to.y ?? st.pos.y };
+      const dx = st.inc ? xy.x - st.pos.x : 0, dy = st.inc ? xy.y - st.pos.y : 0;
+      for (let r = 0; r < reps && !stopped; r++) {
+        const tx = r === 0 ? xy.x : st.pos.x + dx, ty = r === 0 ? xy.y : st.pos.y + dy;
+        if (st.pos.z < c.R) moveTo("rapid", { z: c.R }, { nocheck: true });
+        moveTo("rapid", { x: tx, y: ty });
+        if (stopped) return;
+        moveTo("rapid", { z: c.R });
+        if (stopped) return;
+        if (g === 83 || g === 73) {
+          let depth = c.R;
+          const back = stockInch ? 0.01 : 0.25;
+          while (depth > Zb + 1e-9) {
+            const next = Math.max(Zb, depth - c.Q);
+            moveTo("drill", { z: next });
+            depth = next;
+            if (depth <= Zb + 1e-9) break;
+            if (g === 83) { moveTo("rapid", { z: c.R }, { nocheck: true }); moveTo("rapid", { z: depth + back }, { nocheck: true }); }
+            else moveTo("rapid", { z: depth + back }, { nocheck: true });
+          }
+          if (g === 73) say("info", b.line, "G73 retracts a small amount between pecks. Codelingo draws about 0.010 in (0.25 mm); the real amount is a control setting.", "g73");
+        } else moveTo("drill", { z: Zb });
+        if (g === 82 || g === 89) time += ((w.P ?? 0) / (D === "linuxcnc" ? 1 : 1000)) / 60;
+        holes.push({ x: tx, y: ty, z: Zb });
+        const out = g === 84 || g === 85 || g === 89 ? "drill" : "rapid";
+        moveTo(out, { z: c.R }, { nocheck: true });
+        if (st.ret === "RETINIT" && c.initZ > c.R) moveTo("rapid", { z: c.initZ }, { nocheck: true });
+      }
+      if (g === 84) say("info", b.line, "For a tap, F must equal S times the pitch in per-minute mode. Codelingo can't check it because the pitch isn't in the program.", "tap");
+      snap();
+    }
+
+    function latheCycle(b, to, kind) {
+      const w = b.w, u = cv(), s0 = { ...st.pos };
+      const l = (st.lcyc ||= {});
+      if ("z" in to) l.z = to.z; if ("x" in to) l.x = to.x;
+      if ("R" in w) l.R = w.R * u; else if (kind !== st.lcycKind) l.R = 0;
+      st.lcycKind = kind;
+      if (l.x == null || l.z == null) return err(`This cycle needs both X (or U) and Z (or W) the first time.`);
+      if (kind === "THREADC" && st.comp !== "COMP0") return err("Thread cycle with nose-radius compensation on. Cancel it with G40 first.");
+      if (kind !== "THREADC" && !st.F) return err("Feed rate is zero. Set F before the cycle.");
+      if (kind === "FACEC") {
+        moveTo("rapid", { z: l.z + (l.R || 0) });
+        if (stopped) return;
+        moveTo("feed", { x: l.x, z: l.z }); moveTo("feed", { z: s0.z }); moveTo("rapid", { x: s0.x });
+      } else {
+        moveTo("rapid", { x: l.x + (l.R || 0) });
+        if (stopped) return;
+        if (kind === "THREADC") moveTo("thread", { x: l.x, z: l.z }, { lead: st.F });
+        else moveTo("feed", { x: l.x, z: l.z });
+        moveTo(kind === "THREADC" ? "rapid" : "feed", { x: s0.x }, { nocheck: true });
+        moveTo("rapid", { z: s0.z }, { nocheck: true });
+      }
+      snap();
+    }
+
+    function roughCycle(bi, o) {
+      const b = blocks[bi], w = b.w;
+      const name = { ROUGH: "rough turning", ROUGHF: "rough facing", PATTERN: "pattern repeating" }[o.fn];
+      if (!("P" in w) || !("Q" in w)) {
+        if (D === "haas") return err(`Haas G${o.n} is one block: G${o.n} P Q U W D F.`);
+        st.rough = { U: w.U, R: w.R };
+        return snap();
+      }
+      if (D === "haas" && o.fn === "ROUGH" && !("D" in w)) say("warn", b.line, "No D word: the depth of cut for each roughing pass is missing.");
+      if (isFanuc(D) && !st.rough) say("warn", b.line, `No first G${o.n} block (G${o.n} U R) before this one. The depth of cut then comes from parameter 5132.`);
+      const ip = findN(w.P), iq = findN(w.Q);
+      if (ip < 0 || iq < 0) return err(`G${o.n} points at N${ip < 0 ? w.P : w.Q}, which isn't in the program.${D === "haas" ? " Haas G70 to G73 need N numbers on the contour blocks." : ""}`);
+      if (iq < ip) return err(`Q (N${w.Q}) comes before P (N${w.P}).`);
+      const save = JSON.parse(JSON.stringify(st)), keepCur = cur;
+      ghost = true;
+      for (let i = ip; i <= iq && !stopped; i++) {
+        if (blocks[i].g.some((g) => ["70", "71", "72", "73"].includes(g.n) && i !== bi)) { ghost = false; cur = blocks[i]; return err("A contour block can't hold another cycle."); }
+        exec(i);
+      }
+      ghost = false; cur = keepCur;
+      Object.assign(st, save, { pos: save.pos });
+      st.rough = null;
+      say("info", b.line, `G${o.n} (${name}): the dashed line is the finished shape from N${w.P} to N${w.Q}. Codelingo doesn't draw the roughing passes or count their time.`);
+      snap();
+      return iq; // continue after Q
+    }
+
+    function finishCycle(bi) {
+      const b = blocks[bi], w = b.w;
+      if (!("P" in w) || !("Q" in w)) return err("G70 needs P and Q, the first and last N numbers of the contour.");
+      const ip = findN(w.P), iq = findN(w.Q);
+      if (ip < 0 || iq < 0) return err(`G70 points at N${ip < 0 ? w.P : w.Q}, which isn't in the program.`);
+      const start = { ...st.pos }, keepCur = cur;
+      for (let i = ip; i <= iq && !stopped; i++) exec(i);
+      if (stopped) return;
+      cur = keepCur;
+      moveTo("rapid", start, { nocheck: true });
+      snap();
+    }
+
+    function threadMulti(b, to, any) {
+      const w = b.w, u = cv(), s0 = { ...st.pos };
+      if (st.comp !== "COMP0") return err("Threading with nose-radius compensation on. Cancel it with G40 first.");
+      let root, zEnd, lead;
+      if (D === "linuxcnc") {
+        if (!("P" in w) || !("Z" in w) || !("I" in w) || !("K" in w)) return err("LinuxCNC G76 needs P (pitch), Z, I and K at least.");
+        root = s0.x + (w.I - w.K) * u; zEnd = w.Z * u; lead = w.P;
+        say("info", b.line, "Codelingo reads I and K as radius values. Check how your LinuxCNC version reads them in G7 diameter mode.", "g76l");
+      } else if (D === "haas") {
+        if (!any || !("F" in w)) return err("Haas G76 is one block: G76 X Z K D F (lead).");
+        root = to.x; zEnd = to.z; lead = w.F;
+      } else {
+        if (!any) { st.thread1 = true; return snap(); }
+        if (!st.thread1) say("warn", b.line, "No first G76 block (G76 P Q R) before this one. The control then uses its parameters.");
+        if (!("F" in w)) return err("G76 needs F, the thread lead.");
+        root = to.x; zEnd = to.z; lead = w.F; st.thread1 = null;
+      }
+      if (root == null || zEnd == null) return err("G76 needs the end of the thread in X and Z.");
+      moveTo("rapid", { x: root });
+      if (stopped) return;
+      moveTo("thread", { z: zEnd }, { lead });
+      moveTo("rapid", { x: s0.x }, { nocheck: true });
+      moveTo("rapid", { z: s0.z }, { nocheck: true });
+      say("info", b.line, "G76: only the final pass is drawn.", "g76");
+      snap();
+    }
+
+    for (let bi = 0; bi < blocks.length && !stopped && !ended; bi++) {
+      const r = exec(bi);
+      if (typeof r === "number") bi = r;
+    }
+    if (!stopped && !ended && blocks.length) say("info", blocks[blocks.length - 1].line, "No M30 or M02 at the end. The program never formally ends.");
+    if (blocks.length) {
+      const l = blocks[0].line, ms = [];
+      if (!st.set.un) ms.push(`units (${D === "fanuc-c" ? "G70/G71" : "G20/G21"}), so Codelingo assumes the stock's units`);
+      if (!st.set.feed) ms.push(`feed mode, so Codelingo assumes per ${mill ? "minute" : "revolution"}`);
+      if (ms.length) say("info", l, `The program never sets ${ms.join(", and ")}. A real control keeps whatever mode was last active.`);
+    }
+    return { segs, snaps, issues, holes, time, ended, stopped, final: { ...st, pos: { ...st.pos } } };
+  }
+
+  // ---------- samples (written for Codelingo) ----------
+  function sample(machine, d) {
+    if (machine === "mill") return `%
+O1001 (CODELINGO SAMPLE PLATE)
+(STOCK 4 X 3 X 1 IN, ZERO AT THE FRONT LEFT TOP CORNER)
+G20 G17 G40 G49 G80 G90 G94
+T1 M06 (1/2 IN END MILL)
+G54 G00 X0.6 Y1.4 S3000 M03
+G43 H01 Z1. M08
+Z0.1
+G01 Z-0.125 F8.
+X3.4 F12.
+G02 X3.4 Y0.6 J-0.4
+G01 X0.6
+G02 X0.6 Y1.4 J0.4
+G00 Z1.
+T2 M06 (1/4 IN DRILL)
+G00 X1. Y2.4 S2500 M03
+G43 H02 Z1. M08
+G99 G81 X1. Y2.4 Z-0.3 R0.1 F6.
+X2.
+G98 X3.
+G80
+G00 Z1. M09
+M05
+G28 G91 Z0.
+G90
+M30
+%`;
+    if (d === "linuxcnc") return `%
+(CODELINGO SAMPLE SHAFT, LINUXCNC LATHE)
+(STOCK 2.0 IN DIAMETER, FACE AT Z0)
+G7 G18 G20 G40 G90 G95
+T1 M06 G43 (OD TURNING TOOL)
+G96 D3000 S500 M03
+G00 X2.1 M08
+Z0.1
+G01 Z0. F0.008
+X0.
+G00 Z0.1
+X1.6
+G01 Z-2.5 F0.01
+X2.1
+G00 Z0.1
+X1.2
+G01 Z-1.0
+X2.1
+G00 Z0.1
+X1.0
+G01 Z-1.0 F0.005
+X1.5 Z-1.5
+Z-2.5
+X2.1
+G00 X4. M09
+M05
+M30
+%`;
+    const C = d === "fanuc-c", B = d === "fanuc-b", H = d === "haas";
+    const safe = C ? "G18 G70 G40 G54 G80 G90 G97 G95" : B ? "G18 G20 G40 G54 G80 G90 G97 G95" : "G18 G20 G40 G54 G80 G97 G99";
+    const clamp = B || C ? "G92 S3000" : "G50 S3000";
+    const rg = C ? "G73" : "G71", fg = C ? "G72" : "G70";
+    const rough = H ? `G71 P10 Q20 U0.02 W0.005 D0.05 F0.01` : `${rg} U0.05 R0.02\n${rg} P10 Q20 U0.02 W0.005 F0.01`;
+    const homeL = B || C ? "G91 G28 X0. Z0.\nG90" : "G28 U0. W0.";
+    return `%
+O2001 (CODELINGO SAMPLE SHAFT, ${H ? "HAAS" : "SYSTEM " + d.slice(-1).toUpperCase()})
+(STOCK 2.0 IN DIAMETER, FACE AT Z0)
+${safe}
+T0101 (OD TURNING TOOL)
+${clamp}
+G96 S500 M03
+G00 X2.1 M08
+Z0.1
+G01 Z0. F0.008
+X0.
+G00 Z0.1
+X2.1
+${rough}
+N10 G00 X1.0
+G01 Z-1.0 F0.005
+X1.5 Z-1.5
+Z-2.5
+N20 X2.1
+${fg} P10 Q20
+G00 X4. M09
+${homeL}
+M05
+M30
+%`;
+  }
+
+  // ---------- speeds and feeds (UPenn starting SFM, carbide / HSS) ----------
+  const SFM = [
+    ["Aluminium", 600, 300, true], ["Brass", 300, 150], ["Mild steel", 250, 100],
+    ["Plastics", 600, 400, true], ["Stainless steel", 200, 80], ["Titanium", 150, 40],
+  ];
+  const rctf = (aePct) => { const f = 1 - 2 * (aePct / 100); return aePct >= 50 ? 1 : 1 / Math.sqrt(1 - f * f); };
+
+  // ---------- lessons ----------
+  // q kinds: mc {a:[right, ...wrong]}, num {ans, tol, unit}, type {ans:[...]} (code-normalised), sim {cfg, start, goal(res)}
+  const SRC = {
+    rep: "Codelingo CNC research report",
+    bls: "BLS Occupational Outlook, May 2025 pay",
+    onet: "O*NET OnLine",
+  };
+  const near = (a, b, t = 1e-3) => Math.abs(a - b) <= t;
+  const visits = (res, pt, t = 1e-3) => res.segs.some((s) => s.type !== "contour" && s.pts.some((p) => p.every((v, k) => near(v, pt[k], t))));
+  const MILL_Q = { machine: "mill", dialect: "haas", units: "inch", stock: { w: 3, d: 2, h: 1, zero: "corner", tool: 0.5 } };
+  const LATHE_Q = { machine: "lathe", dialect: "fanuc-a", units: "inch", stock: { dia: 2, len: 3 } };
+
+  const CORE = [
+    { id: "c1", title: "Drawings and tolerances", facts: [
+      ["ISO drawings use first-angle projection by default and ASME drawings use third-angle. Check the projection symbol before you read any view.", SRC.rep],
+      ["ISO 2768-1 general tolerances come in classes f, m, c and v. A 50 mm length is ±0.3 mm under m and ±0.15 mm under f.", "ISO 2768-1, via the report"],
+      ["A 25 H7/g6 fit always has clearance: from 0.007 to 0.041 mm.", SRC.rep],
+      ["ASME Y14.5-2018 removed concentricity and symmetry, leaving 12 geometric characteristics. Older books still teach the two removed symbols.", "Mitutoyo / ASME Y14.5-2018"],
+      ["ASME Rule #1 (the envelope rule) is the default in ASME. ISO 8015 uses the independency principle instead.", SRC.rep],
+      ["Bonus tolerance: a hole with a .010 position tolerance at MMC .490 that measures .496 gets .006 bonus, so .016 in total.", SRC.rep],
+    ], qs: [
+      { k: "mc", q: "An ISO drawing has no projection note. Which projection should you assume?", a: ["First-angle", "Third-angle", "Isometric", "It must be stated, there's no default"], why: "ISO defaults to first-angle. ASME defaults to third-angle." },
+      { k: "num", q: "ISO 2768-1 class m. What is the ± tolerance on a 50 mm length, in mm?", ans: 0.3, tol: 0.001, unit: "mm", why: "Class m gives ±0.3 mm at 50 mm. Class f would give ±0.15." },
+      { k: "num", q: "25 H7/g6: what is the largest clearance, in mm?", ans: 0.041, tol: 0.0005, unit: "mm", why: "The fit runs from 0.007 to 0.041 mm clearance." },
+      { k: "mc", q: "Which symbol did ASME Y14.5-2018 remove?", a: ["Concentricity", "Flatness", "Position", "Runout"], why: "2018 removed concentricity and symmetry." },
+      { k: "num", q: "Position .010 at MMC on a hole with MMC .490. The hole measures .497. Total allowed position tolerance?", ans: 0.017, tol: 0.0002, unit: "in", why: "Bonus = .497 − .490 = .007. Total = .010 + .007 = .017. Worked from the bonus rule." },
+    ] },
+    { id: "c2", title: "Measuring and uncertainty", facts: [
+      ["A Mitutoyo digital caliper shows 0.01 mm but is only accurate to ±0.02 mm up to 200 mm. Resolution is not accuracy.", "Mitutoyo"],
+      ["A vernier micrometer reading adds sleeve, thimble and vernier: 6 + 0.21 + 0.003 = 6.213 mm.", "Starrett"],
+      ["ISO 3650 gauge blocks come in grades K, 0, 1 and 2. The reference temperature for length is 20 °C (ISO 1:2022).", "ISO 3650, ISO 1"],
+      ["The test uncertainty ratio should be at least 4:1 (ANSI Z540.3). Your measurement uncertainty should be a quarter of the tolerance or less.", "Mitutoyo / Z540.3"],
+      ["The GUM splits uncertainty into Type A (from statistics of repeated readings) and Type B (everything else). Expanded uncertainty U = k × uc.", "JCGM GUM, via the report"],
+      ["Gage R&R under 10% is acceptable, 10 to 30% is conditional, over 30% is not. The number of distinct categories should be at least 5.", SRC.rep],
+      ["Traceability to NIST is an unbroken chain of calibrations, each with a stated uncertainty. ISO 21920 replaces ISO 4287 and 4288 for surface texture.", "NIST, ISO"],
+    ], qs: [
+      { k: "mc", q: "A caliper displays 25.43 mm. What does its ±0.02 mm accuracy tell you?", a: ["The true size could be anywhere from 25.41 to 25.45 mm", "The last digit is exact", "It's accurate to 0.01 mm because that's what it shows", "Accuracy only matters above 200 mm"], why: "Resolution (0.01) is what it shows. Accuracy (±0.02) is what it can guarantee." },
+      { k: "num", q: "Micrometer: sleeve 7.5 mm, thimble 0.28 mm, vernier 0.002 mm. Reading?", ans: 7.782, tol: 0.0005, unit: "mm", why: "7.5 + 0.28 + 0.002 = 7.782 mm. Same method as the Starrett example." },
+      { k: "num", q: "Tolerance ±0.04 mm. At a 4:1 TUR, what is the largest measurement uncertainty you can accept?", ans: 0.01, tol: 0.0005, unit: "mm", why: "0.04 / 4 = 0.01 mm. Worked from the 4:1 rule." },
+      { k: "mc", q: "A gage study gives 18% R&R. Verdict?", a: ["Conditionally acceptable", "Acceptable", "Unacceptable", "Can't say without ndc"], why: "10 to 30% is conditional." },
+      { k: "num", q: "Reference temperature for length measurement, in °C?", ans: 20, tol: 0, unit: "°C", why: "ISO 1 sets 20 °C." },
+    ] },
+    { id: "c3", title: "Shop math and cutting", facts: [
+      ["Spindle speed RPM = 12 × SFM / (π × D), about 3.82 × SFM / D in inches. The shortcut with 4 runs 4.7% fast. Metric: n = 1000 × Vc / (π × D).", "UPenn, Wikipedia"],
+      ["Milling feed = RPM × number of teeth × chip load. Turning feed is given per revolution. Cut time Tc = length / feed rate.", SRC.rep],
+      ["Radial chip thinning: RCTF = 1 / √(1 − (1 − 2ae/D)²). It is 1.155 at 25% stepover, 1.667 at 10% and 2.294 at 5%.", "Machining Doctor"],
+      ["Taylor tool life: V × T^n = C. Typical carbide values are n ≈ 0.25, C ≈ 1500. Raising speed from 500 to 600 ft/min cuts life from about 81 to 39 minutes.", "Course slides, via the report (worked values)"],
+      ["Turned finish: Rmax = f² / (8r) and Ra ≈ f² / (32r). Real finish is usually within twice the theoretical value.", "USPTO 6733365"],
+      ["Tapping feed = S × pitch. CNMG 120408 is an ISO 1832 insert with a 0.8 mm nose radius (the 08). ISO 1832 has nine symbols, the first seven mandatory.", "ISO 1832"],
+      ["AlTiN coating is not for aluminium. PCD dissolves in iron, so it isn't for steel. CBN is for steel harder than about 45 to 50 HRC. Climb milling starts with a thick chip.", "Tooling sources, via the report"],
+    ], gap: "The research found no cutting-force (kc) tables, so spindle power and load are not taught or simulated yet.", qs: [
+      { k: "num", q: "600 SFM with a 0.5 in cutter. RPM? (Use 12 × SFM / (π × D).)", ans: 4584, tol: 3, unit: "RPM", why: "12 × 600 / (π × 0.5) = 4584 RPM. Worked from the formula." },
+      { k: "num", q: "4584 RPM, 3 teeth, 0.002 in per tooth. Feed in inches per minute?", ans: 27.5, tol: 0.1, unit: "ipm", why: "4584 × 3 × 0.002 = 27.5 ipm." },
+      { k: "num", q: "Metric: 200 m/min with a 10 mm cutter. RPM?", ans: 6366, tol: 3, unit: "RPM", why: "1000 × 200 / (π × 10) = 6366 RPM." },
+      { k: "num", q: "RCTF at 10% radial stepover?", ans: 1.667, tol: 0.002, unit: "", why: "1 / √(1 − 0.8²) = 1.667." },
+      { k: "num", q: "Carbide, n = 0.25, C = 1500. Tool life at 500 ft/min, in minutes?", ans: 81, tol: 0.5, unit: "min", why: "T = (1500/500)^4 = 81 min. Worked from Taylor's equation." },
+      { k: "num", q: "Feed 0.2 mm/rev, nose radius 0.8 mm. Rmax in µm?", ans: 6.25, tol: 0.01, unit: "µm", why: "0.2² / (8 × 0.8) = 0.00625 mm = 6.25 µm." },
+      { k: "num", q: "Tapping M8 × 1.25 at S100. Feed in mm/min?", ans: 125, tol: 0, unit: "mm/min", why: "F = S × pitch = 100 × 1.25 = 125." },
+      { k: "mc", q: "Which pairing is wrong?", a: ["PCD for cutting steel", "CBN for hardened steel", "Uncoated carbide for aluminium", "AlTiN for steel"], why: "PCD dissolves in iron." },
+    ] },
+    { id: "c4", title: "Safety at the machine", facts: [
+      ["OSHA 1910.212 requires machine guarding. OSHA 1910.147 sets lockout/tagout, with an inspection of the procedure at least once a year and a narrow minor-servicing exception.", "OSHA"],
+      ["In the UK, PUWER regulation 11 starts the guarding hierarchy with fixed guards.", "HSE / PUWER"],
+      ["The machine safety standards are ISO 23125:2015 for turning machines and ISO 16090-1:2022 for milling machines and machining centres.", "ISO"],
+      ["NIOSH recommends a metalworking-fluid limit of 0.4 mg/m³ thoracic (0.5 mg/m³ total) over a 10-hour shift. OSHA has no MWF limit of its own.", "NIOSH"],
+      ["HSE says a fluid dipslide of 10⁶ cfu/ml or more needs immediate action.", "HSE"],
+    ], qs: [
+      { k: "mc", q: "Which OSHA standard covers lockout/tagout?", a: ["1910.147", "1910.212", "1910.95", "1926.501"], why: "1910.147 is energy control. 1910.212 is guarding." },
+      { k: "mc", q: "Under PUWER regulation 11, what comes first?", a: ["Fixed guards", "Training", "Warning signs", "Personal protective equipment"], why: "The hierarchy starts with fixed guards." },
+      { k: "num", q: "NIOSH thoracic limit for metalworking fluid, in mg/m³?", ans: 0.4, tol: 0.001, unit: "mg/m³", why: "0.4 thoracic, 0.5 total." },
+      { k: "mc", q: "Which standard covers milling machine safety?", a: ["ISO 16090-1", "ISO 23125", "ISO 841", "ISO 2768-1"], why: "ISO 23125 is for turning; ISO 841 is axis naming." },
+      { k: "mc", q: "How often must a lockout procedure be inspected under OSHA 1910.147?", a: ["At least once a year", "Every shift", "Every five years", "Only after an accident"], why: "Periodic inspection at least annually." },
+    ] },
+    { id: "c5", title: "Axes, offsets and G-code", facts: [
+      ["ISO 841 (2001, reconfirmed 2023): a right-handed system, Z parallel to the spindle, and A, B, C rotating about X, Y, Z. You program as if the tool moves.", "ISO 841"],
+      ["A Haas mill's machine zero is at the upper right with Z all the way up, so most Z moves are negative.", "Haas"],
+      ["Lathe X is a diameter on Fanuc and Haas. LinuxCNC starts in G8 radius mode; G7 switches to diameter.", "Haas, LinuxCNC"],
+      ["Work offsets G54 to G59. G43 H applies tool length and G49 cancels it, as in G43 H01 Z1. M08. Lathes pick tool and offset together, as in T0101.", "Haas, LinuxCNC"],
+      ["G41 and G42 turn on cutter compensation with a D word; G40 cancels it. The lead-in move must be at least one cutter radius.", SRC.rep],
+      ["G02 is clockwise seen from the + end of the axis at right angles to the plane. R-format arcs between 165° and 195° are numerically risky.", "LinuxCNC, NIST"],
+      ["On the Fanuc 0i-F lathe, parameter 3401 bits 6 and 7 select G-code system A, B or C, and the same G number can mean different things. Haas lathes match system A.", "Fanuc 0i-F lathe manual"],
+    ], qs: [
+      { k: "mc", q: "Which letter is rotation about the X axis?", a: ["A", "B", "C", "U"], why: "A, B and C rotate about X, Y and Z." },
+      { k: "num", q: "A Fanuc lathe tool sits at X2.0. How far is the tip from the centreline, in inches?", ans: 1, tol: 0, unit: "in", why: "X is a diameter, so the tip is 1.0 from the centre." },
+      { k: "type", q: "Write the code that cancels cutter compensation.", ans: ["G40"], why: "G40 cancels G41 and G42." },
+      { k: "type", q: "Write the line that applies tool length offset 1, moves to Z1. and turns the coolant on.", ans: ["G43 H01 Z1. M08"], why: "G43 H01 picks up the length, Z1. is the move, M08 is coolant." },
+      { k: "mc", q: "On a system A lathe, what is G90?", a: ["The OD turning cycle", "Absolute positioning", "Feed per minute", "Coordinate setting"], why: "In system A, G90 is the OD cycle and U/W give incremental moves. In system B, G90 is absolute." },
+      { k: "sim", q: "On the mill: rapid to X1 Y1, then Z0.1, start the spindle at S2000 clockwise, and feed down to Z-0.1 at F10.", cfg: MILL_Q, start: "G20 G17 G40 G49 G80 G90 G94\n", goal: (r) => (visits(r, [1, 1, -0.1]) && r.segs.some((s) => s.type === "feed") ? null : "The tool never fed to X1 Y1 Z-0.1."), why: "G00 X1. Y1. / Z0.1 / S2000 M03 / G01 Z-0.1 F10." },
+      { k: "sim", q: "The tool is at X0 Y1, Z-0.1. Cut a clockwise quarter arc to X1 Y0 with its centre at X0 Y0, at F10.", cfg: MILL_Q, start: "G20 G17 G90 G94\nG00 X0. Y1. S2000 M03\nG01 Z-0.1 F10.\n", goal: (r) => (r.segs.some((s) => s.type === "feed" && s.pts.length > 4) && visits(r, [1, 0, -0.1]) ? null : "No arc ends at X1 Y0."), why: "G02 X1. Y0. I0. J-1. The centre is 1 below the start, so J-1." },
+    ] },
+  ];
+
+  const BR = {
+    ops: { title: "Running the machine", gap: "The research found no primary definitions of dry run, single block, optional stop or the overrides, so they are not taught yet.", facts: [
+      ["CNC tool operators (O*NET 51-9161) sit in Job Zone 1 to 2: anything from a few days to a year of training.", SRC.onet],
+      ["Lathe X is a diameter, so a part 0.002 in oversize on diameter needs the X wear offset moved by 0.002, not 0.001.", "Worked from the X-is-diameter rule"],
+      ["On a Haas, M00 stops the program and also the spindle and coolant. In LinuxCNC, M0 only pauses.", "Haas, LinuxCNC"],
+    ], qs: [
+      { k: "num", q: "A turned diameter measures 0.003 in oversize. By how much do you change the X wear offset? (Sign matters.)", ans: -0.003, tol: 0.00001, unit: "in", why: "X is a diameter, so the full 0.003 comes off. Worked from the X-is-diameter rule." },
+      { k: "mc", q: "What does M00 do on a Haas?", a: ["Stops the program, the spindle and the coolant", "Only pauses; the spindle keeps turning", "Ends the program and rewinds", "Nothing unless optional stop is on"], why: "Haas M00 stops the spindle and coolant too. LinuxCNC M0 only pauses." },
+    ] },
+    setup: { title: "Setting up a job", gap: "No standard separates a Setup Technician from a Setup Machinist, and prove-out steps have no primary source yet.", facts: [
+      ["3-2-1 location: three points on the primary face, two on the secondary, one on the tertiary. A rigid part has six degrees of freedom; some texts count twelve, as plus and minus.", SRC.rep],
+      ["A LinuxCNC mill safe-start line: G17 G20 G40 G49 G54 G80 G90 G94. A Haas lathe safe-start line: G18 G20 G40 G54 G80 G97 G99.", "LinuxCNC, Haas"],
+      ["A Haas mill's machine zero is upper right with Z up, so most Z moves are negative.", "Haas"],
+    ], qs: [
+      { k: "num", q: "How many locating points does a 3-2-1 setup use in total?", ans: 6, tol: 0, unit: "", why: "3 + 2 + 1 = 6." },
+      { k: "type", q: "Write a LinuxCNC mill safe-start line (plane XY, inch, comp off, length offset off, G54, cycles off, absolute, feed per minute).", ans: ["G17 G20 G40 G49 G54 G80 G90 G94"], why: "Order doesn't matter to the control." },
+    ] },
+    mill: { title: "Milling cycles and comp", facts: [
+      ["LinuxCNC canned cycles: G81 drill, G82 drill with dwell, G83 peck, G73 chip-break, G84 tap, G85 bore and feed out, G86 bore with spindle stop, G89 bore with dwell.", "LinuxCNC"],
+      ["G98 returns to the initial Z after each hole; G99 returns to the R plane. G80, G00 or G01 cancels the cycle.", "Haas"],
+      ["Chip thinning: at 25% stepover RCTF = 1.155, so the programmed chip load goes up to keep the real chip the same.", "Machining Doctor"],
+      ["Climb milling starts with a thick chip, so the heat leaves with the chip.", "WashU machine shop"],
+    ], qs: [
+      { k: "sim", q: "Drill holes at X1 Y1 and X2 Y1 to Z-0.5 with G81, R0.1, F5, returning to R between holes. Spindle S2000 M03. Start from the line given.", cfg: MILL_Q, start: "G20 G17 G40 G49 G80 G90 G94\nG00 X1. Y1. S2000 M03\nZ1.\n", goal: (r) => { const h = (x, y) => r.holes.some((o) => near(o.x, x) && near(o.y, y) && near(o.z, -0.5)); return h(1, 1) && h(2, 1) ? null : "Both holes need to reach Z-0.5 at X1 Y1 and X2 Y1."; }, why: "G99 G81 X1. Y1. Z-0.5 R0.1 F5. / X2. / G80" },
+      { k: "mc", q: "Moving between holes over a clamp. Which return code keeps you above it?", a: ["G98, back to the initial Z", "G99, back to R", "G80", "G91"], why: "G98 returns to where the cycle started, usually above the clamps." },
+      { k: "num", q: "Tapping with a 1.0 mm pitch at S500 in per-minute mode. F in mm/min?", ans: 500, tol: 0, unit: "mm/min", why: "F = S × pitch." },
+    ] },
+    turn: { title: "Turning cycles and CSS", facts: [
+      ["Fanuc G71 rough turning takes two blocks: G71 U(depth) R(retract), then G71 P Q U W F. Haas uses one: G71 P Q U W D F. Haas G70 to G73 need N numbers.", "Fanuc 0i-F, Haas"],
+      ["G70 P Q finishes along the same contour using the F and S inside it, then rapids back to the start point.", "Fanuc 0i-F"],
+      ["G96 holds surface speed, so RPM rises as the diameter shrinks. Clamp it with G50 S (system A, Haas) or G92 S (B, C).", "Fanuc 0i-F, Haas"],
+      ["The 08 in CNMG 120408 is a 0.8 mm nose radius. Finish: Rmax = f² / (8r).", "ISO 1832, USPTO 6733365"],
+    ], qs: [
+      { k: "num", q: "G96 S500 (SFM) at a 2.0 in diameter. RPM?", ans: 955, tol: 1, unit: "RPM", why: "12 × 500 / (π × 2) = 955." },
+      { k: "sim", q: "System A lathe at X2.1 Z0.1. Turn the diameter to X1.0 from Z0.1 to Z-1.0 with one G90 cycle at F0.01. The spindle is already on.", cfg: LATHE_Q, start: "G18 G20 G40 G97 G99\nS1000 M03\nG00 X2.1 Z0.1\n", goal: (r) => (visits(r, [-1, 0.5]) ? null : "No cut reaches X1.0 at Z-1.0."), why: "G90 X1.0 Z-1.0 F0.01" },
+      { k: "num", q: "Feed 0.1 mm/rev, nose radius 0.4 mm. Rmax in µm?", ans: 3.125, tol: 0.005, unit: "µm", why: "0.1² / (8 × 0.4) = 0.003125 mm. Worked from the formula." },
+    ] },
+    cam: { title: "CAM, posts and dialects", facts: [
+      ["A post-processor converts the CAM system's cutter-location data into code for one specific control.", SRC.rep],
+      ["Adaptive roughing has a name in every CAM system: Mastercam Dynamic, SolidCAM iMachining, hyperMILL MAXX, Esprit ProfitMilling, NX Trochoidal, Fusion Adaptive.", SRC.rep],
+      ["Conversational controls include Mazatrol, Haas IPS, Hurco WinMax and Heidenhain Klartext. VERICUT checks code on a digital twin.", SRC.rep],
+      ["Fanuc lathe systems: inch is G20 in A and B but G70 in C. The OD cycle is G90 in A, G77 in B, G20 in C.", "Fanuc 0i-F lathe manual"],
+    ], qs: [
+      { k: "mc", q: "On a system B lathe, what does G90 mean?", a: ["Absolute positioning", "The OD turning cycle", "Inch units", "Feed per revolution"], why: "B and C use G90/G91 for absolute and incremental." },
+      { k: "type", q: "On a system C lathe, which code selects inch units?", ans: ["G70"], why: "System C moves units to G70/G71." },
+      { k: "mc", q: "What does a post-processor do?", a: ["Turns CL data into code for one control", "Checks the part with a CMM", "Simulates the machine", "Converts G-code to CAD"], why: "One post per control." },
+    ] },
+    grind: { title: "Grinding", facts: [
+      ["ANSI B74.13 wheel marking order: abrasive, grain size, grade, structure, bond. A46-H12V is aluminium oxide, 46 grit, grade H, structure 12, vitrified bond.", "ANSI B74.13"],
+      ["Structure runs 1 to 16. Bonds include V (vitrified), B (resinoid) and R (rubber). Grit 12 to 24 is coarse, 30 to 70 medium, 80 to 220 fine.", "ANSI B74.13"],
+      ["Centerless grinding supports the work on a rest blade against a regulating wheel, tilted about 3° for through-feed.", SRC.rep],
+    ], qs: [
+      { k: "mc", q: "In A46-H12V, what is H?", a: ["The grade", "The grit", "The bond", "The structure"], why: "Abrasive, grain, grade, structure, bond." },
+      { k: "mc", q: "A 60 grit wheel is...", a: ["Medium", "Coarse", "Fine", "Very fine"], why: "30 to 70 is medium." },
+      { k: "num", q: "Roughly how many degrees is the regulating wheel tilted for through-feed?", ans: 3, tol: 0.5, unit: "°", why: "About 3°." },
+    ] },
+    "5ax": { title: "5-axis work", gap: "The research found no sourced 5-axis syntax (G68.2, TCPM), so 5-axis programming is not taught yet.", facts: [
+      ["A, B and C are rotations about X, Y and Z (ISO 841).", "ISO 841"],
+      ["3+2 machining tilts the rotary axes, locks them, and cuts with three axes. Simultaneous 5-axis moves all five at once.", "Okuma"],
+    ], qs: [
+      { k: "mc", q: "Which letter rotates about Y?", a: ["B", "A", "C", "V"], why: "A about X, B about Y, C about Z." },
+      { k: "mc", q: "In 3+2 machining, the rotary axes...", a: ["Position, lock, then three axes cut", "Move all through the cut", "Aren't used", "Only move during tool changes"], why: "That's the difference from simultaneous." },
+    ] },
+    swiss: { title: "Swiss-type turning", gap: "The research found no Swiss-type programming manual, so Swiss programming is not taught yet.", facts: [
+      ["A Swiss-type lathe feeds bar through a guide bushing on a sliding headstock, so the cut always happens next to the support.", "MMS Online"],
+      ["It suits parts longer than about 3 times their diameter, and the medical industry is a major user. Bushless mode suits short parts.", "MMS Online"],
+    ], qs: [
+      { k: "mc", q: "Why does a Swiss-type lathe use a guide bushing?", a: ["To support slender work right at the cut", "To cool the bar", "To index the turret", "To measure the diameter"], why: "Support at the cut lets long thin parts hold size." },
+      { k: "num", q: "Above roughly what length-to-diameter ratio does Swiss-type turning start to pay off? (x:1)", ans: 3, tol: 0, unit: ": 1", why: "About 3:1." },
+    ] },
+    edm: { title: "EDM", facts: [
+      ["EDM only works on electrically conductive workpieces.", SRC.rep],
+      ["Wire EDM uses a continuously fed wire in deionized water. Sinker EDM uses graphite or copper electrodes in oil.", SRC.rep],
+      ["Both leave a recast layer on the surface. NIMS Level II has EDM Plunge and EDM 2-Axis Wire credentials.", "NIMS, via the report"],
+    ], qs: [
+      { k: "mc", q: "Which can't be cut by EDM?", a: ["A non-conductive ceramic", "Hardened tool steel", "Titanium", "Copper"], why: "No conduction, no spark." },
+      { k: "mc", q: "Wire EDM's dielectric is usually...", a: ["Deionized water", "Oil", "Air", "Coolant emulsion"], why: "Sinker EDM uses oil." },
+      { k: "mc", q: "What surface layer does EDM leave?", a: ["A recast layer", "A chrome layer", "A nitrided case", "Nothing"], why: "Melted and re-solidified metal." },
+    ] },
+    die: { title: "Dies and clearance", facts: [
+      ["Published punch-to-die clearance is about 20% of thickness per side for mild steel, 15% for aluminium and brass and 25% for stainless. Shop practice is often 10%. Treat it as a range and check the source you work to.", "Sources disagree, via the report"],
+      ["Tool and die makers (O*NET 51-4111): apprenticeships are 8,000 hours in Massachusetts and 10,000 hours in Washington.", "State apprenticeship standards"],
+    ], qs: [
+      { k: "num", q: "Using the 10% shop rule, what's the per-side clearance for 2 mm mild steel, in mm?", ans: 0.2, tol: 0.001, unit: "mm", why: "10% × 2 mm = 0.2 mm per side. The 20% figure would give 0.4." },
+      { k: "mc", q: "Which needs the most clearance in the published figures?", a: ["Stainless steel", "Aluminium", "Brass", "Mild steel"], why: "About 25% per side." },
+    ] },
+    fix: { title: "Fixtures and location", facts: [
+      ["3-2-1: three points define the primary plane, two the secondary, one the tertiary. Clamps hold; locators locate.", SRC.rep],
+      ["A rigid part has six degrees of freedom. Some texts count twelve (each direction separately), so check which count a question uses.", "Sources disagree, via the report"],
+    ], qs: [
+      { k: "mc", q: "How many points go on the primary datum face in 3-2-1?", a: ["3", "2", "1", "6"], why: "Three points define a plane." },
+      { k: "num", q: "Degrees of freedom of a rigid part, counting each axis once?", ans: 6, tol: 0, unit: "", why: "Three moves, three rotations." },
+    ] },
+    mold: { title: "Mold making", facts: [
+      ["Plastic flows from the sprue through runners and a gate into the cavity. The core and cavity form the part; ejector pins push it out.", SRC.rep],
+    ], qs: [
+      { k: "mc", q: "Order the melt's path.", a: ["Sprue, runner, gate, cavity", "Gate, runner, sprue, cavity", "Runner, sprue, cavity, gate", "Cavity, gate, runner, sprue"], why: "In through the sprue, out into the cavity." },
+      { k: "mc", q: "What pushes the finished part out of the mold?", a: ["Ejector pins", "The gate", "The sprue", "The runner"], why: "Ejector pins." },
+    ] },
+    lean: { title: "Lean and OEE", facts: [
+      ["OEE = Availability × Performance × Quality. The 85% world-class figure is Nakajima's 90% × 95% × 99.9%. Most plants run near 60%.", SRC.rep],
+      ["SMED splits setup into internal steps (machine stopped) and external steps (machine running), aiming for under 10 minutes.", SRC.rep],
+      ["TWI Job Instruction teaches a job in four steps: prepare the worker, present the operation, try out performance, follow up.", "TWI Job Instruction"],
+    ], qs: [
+      { k: "num", q: "Availability 0.80, performance 0.90, quality 0.95. OEE in %?", ans: 68.4, tol: 0.1, unit: "%", why: "0.8 × 0.9 × 0.95 = 0.684." },
+      { k: "mc", q: "In SMED, an external setup step is done...", a: ["While the machine is still running", "Only by maintenance", "After the first part", "With the machine locked out"], why: "Moving steps to external is the whole idea." },
+    ] },
+    plan: { title: "Process planning", facts: [
+      ["The AIAG-VDA FMEA handbook (2019) has seven steps, and Action Priority replaces the RPN number.", "AIAG-VDA"],
+      ["The AIAG Control Plan 1st edition took effect on 1 March 2024.", "AIAG"],
+      ["SME certifications: CMfgT needs 4 years of education or experience; CMfgE needs 8.", "SME"],
+    ], qs: [
+      { k: "mc", q: "In the 2019 AIAG-VDA FMEA, what replaced RPN?", a: ["Action Priority", "Cpk", "OEE", "Severity alone"], why: "AP tables replaced RPN." },
+      { k: "num", q: "How many steps does the AIAG-VDA FMEA have?", ans: 7, tol: 0, unit: "", why: "Seven." },
+    ] },
+    stats: { title: "Capability and SPC", gap: "The research didn't source the control-chart rules, so they are not taught yet.", facts: [
+      ["Cp = (USL − LSL) / 6σ. Cpk = the smaller of (USL − mean) and (mean − LSL), divided by 3σ.", "NIST Engineering Statistics Handbook"],
+      ["PPAP expects Ppk above 1.67 in initial studies and Cpk of at least 1.33 ongoing.", "AIAG PPAP, via the report"],
+      ["Worked case: USL 10.05, LSL 9.95, mean 10.01, s 0.01 gives Cp 1.67 and Cpk 1.33.", "Worked from the NIST formulas"],
+    ], qs: [
+      { k: "num", q: "USL 20.10, LSL 19.90, mean 20.05, s 0.02. Cpk?", ans: 0.833, tol: 0.002, unit: "", why: "min(0.05, 0.15) / 0.06 = 0.833. The process is off centre." },
+      { k: "num", q: "Same numbers. Cp?", ans: 1.667, tol: 0.002, unit: "", why: "0.20 / 0.12 = 1.667." },
+    ] },
+    quality: { title: "Quality systems", gap: "The research didn't source NCR handling or the full PPAP element list.", facts: [
+      ["AS9100D is ISO 9001:2015 plus aerospace requirements. AS9102 Rev C first article inspection uses Forms 1, 2 and 3. 8D is a method for corrective action.", SRC.rep],
+      ["ASQ: CQI needs 3 years and has 110 questions; CQT needs 4 years, 110 questions; CQE needs 8 years, 175 questions in 5 h 18 min.", "ASQ"],
+    ], qs: [
+      { k: "num", q: "How many forms does an AS9102 first article inspection use?", ans: 3, tol: 0, unit: "", why: "Forms 1 to 3." },
+      { k: "mc", q: "AS9100D is built on...", a: ["ISO 9001:2015", "ISO 14001", "IATF 16949", "ISO 17025"], why: "ISO 9001:2015 plus aerospace." },
+    ] },
+    cal: { title: "Calibration", facts: [
+      ["U = k × uc. Combine independent components by root-sum-square: uc = √(0.003² + 0.004²) = 0.005, so U at k = 2 is 0.010.", "JCGM GUM (worked)"],
+      ["Calibration technologists and technicians (O*NET 17-3028) earn a median $67,820.", SRC.onet],
+      ["Gauge blocks: ISO 3650 grades K, 0, 1, 2. Reference temperature 20 °C.", "ISO 3650, ISO 1"],
+    ], qs: [
+      { k: "num", q: "Components 0.006 and 0.008 (independent). uc?", ans: 0.01, tol: 0.0001, unit: "", why: "√(0.006² + 0.008²) = 0.010." },
+      { k: "num", q: "uc 0.004, k = 2. Expanded uncertainty U?", ans: 0.008, tol: 0.0001, unit: "", why: "U = k × uc." },
+    ] },
+    cmm: { title: "CMM programming", facts: [
+      ["Qualify the probe on a reference sphere, then align the part 3-2-1 before measuring. DMIS 5.3 is the neutral CMM language.", SRC.rep],
+    ], qs: [
+      { k: "mc", q: "What do you qualify a CMM probe against?", a: ["A reference sphere", "A gauge block stack", "The part", "A surface plate corner"], why: "The reference sphere." },
+      { k: "mc", q: "DMIS is...", a: ["A neutral CMM programming language", "A Fanuc alarm", "A wheel marking", "A tolerance class"], why: "DMIS 5.3." },
+    ] },
+    maint: { title: "Machine maintenance", facts: [
+      ["Haas lathes: grease the ballscrews weekly.", "Haas service manual"],
+      ["A Renishaw QC20 ballbar runs the ISO 230-4 circle test in 10 to 20 minutes. Backlash shows as steps where the axes reverse. A small radius exposes servo mismatch; a large radius exposes squareness.", "Renishaw"],
+      ["Industrial machinery mechanics (49-9041): median $64,520, outlook +18% for 2025-35.", SRC.bls],
+    ], qs: [
+      { k: "mc", q: "A ballbar plot shows steps where the axes reverse. Likely cause?", a: ["Backlash", "Squareness", "Thermal growth", "Spindle runout"], why: "Steps at reversals are backlash." },
+      { k: "mc", q: "To check squareness, use a ballbar radius that is...", a: ["Large", "Small", "Zero", "It doesn't matter"], why: "Large radii expose squareness; small ones servo mismatch." },
+    ] },
+    lead: { title: "Leading a shop", facts: [
+      ["First-line supervisors (O*NET 51-1011): median $74,450, projected growth 1 to 2%.", SRC.onet],
+      ["Industrial production managers (11-3051): median $126,060, usually a bachelor's degree and 5 years' experience. Job Zone 4.", SRC.bls],
+      ["TWI Job Instruction's four steps: prepare the worker, present the operation, try out performance, follow up.", "TWI Job Instruction"],
+    ], qs: [
+      { k: "mc", q: "What is the first step of TWI Job Instruction?", a: ["Prepare the worker", "Present the operation", "Try out performance", "Follow up"], why: "Prepare, present, try out, follow up." },
+      { k: "num", q: "OEE at 90% availability, 95% performance and 99.9% quality, in %?", ans: 85.4, tol: 0.1, unit: "%", why: "The world-class figure." },
+    ] },
+  };
+
+  const OCC = {
+    "51-9161": "CNC Tool Operators", "51-4041": "Machinists", "51-9162": "CNC Tool Programmers", "51-4111": "Tool and Die Makers",
+    "17-2112.03": "Manufacturing Engineers", "17-2112": "Industrial Engineers", "49-9041": "Industrial Machinery Mechanics",
+    "51-1011": "First-Line Supervisors of Production Workers", "11-3051": "Industrial Production Managers", "17-3028": "Calibration Technologists and Technicians",
+    "51-9061": "Inspectors, Testers, Sorters, Samplers and Weighers",
+  };
+  const PAY = {
+    "51-9161": "median pay $50,690; outlook −9% for 2025-35", "51-4041": "median pay $58,750; machinists and tool and die makers together −1%, about 30,400 openings a year",
+    "51-4111": "median pay $64,050", "51-9162": "median pay $68,120; outlook +6%", "49-9041": "median pay $64,520; outlook +18%",
+    "51-9061": "median pay $48,570; outlook +3%", "17-2112": "median pay $102,440; outlook +12%", "17-2112.03": "industrial engineers' median pay $102,440; outlook +12%",
+    "11-3051": "median pay $126,060", "51-1011": "median pay $74,450 (O*NET); growth 1-2%", "17-3028": "median pay $67,820 (O*NET)",
+  };
+  const CRED = {
+    mach: "US machinist apprenticeships run about 8,000 hours (about 4 years). The UK route is ST1305 Machining Technician. NIMS Level I covers measurement, benchwork, milling, turning and CNC operations.",
+    tool: "Tool and die apprenticeships: 8,000 hours in Massachusetts, 10,000 in Washington. UK: Toolmaker (OCC0457K) within ST0457, 42 to 48 months at Make UK.",
+    prog: "The NIMS CNC Mill Programming, Setup and Operations credential pairs an 82-question theory exam with a performance project.",
+    eng: "SME CMfgT needs 4 years; CMfgE needs 8 years.",
+    qual: "ASQ: CQI (3 years, 110 questions), CQT (4 years, 110 questions), CQE (8 years, 175 questions).",
+    op: "NIMS Level I starts with measurement, materials and safety, then CNC mill and lathe operations.",
+  };
+  // name, O*NET code (or null), branch summary, branches, credential, own question, gap
+  const ROLES = [
+    ["CNC Machinist", "51-4041", "Full mill and lathe programming, setup and inspection", ["mill", "turn"], "mach",
+      { k: "sim", q: "On the mill, drill one hole at X0.5 Y0.5 to Z-0.25 with G81, R0.1 and F8, cancel the cycle, and end the program.", cfg: MILL_Q, start: "G20 G17 G40 G49 G80 G90 G94\nG00 X0.5 Y0.5 S2500 M03\nZ1.\n", goal: (r) => (r.holes.some((h) => near(h.x, 0.5) && near(h.y, 0.5) && near(h.z, -0.25)) ? (r.ended ? (r.final.cyc ? "Cancel the cycle with G80." : null) : "End the program with M30.") : "No hole reached Z-0.25 at X0.5 Y0.5."), why: "G81 X0.5 Y0.5 Z-0.25 R0.1 F8. / G80 / M30" }],
+    ["CNC Operator", "51-9161", "Loading and unloading, offset adjustments, first-piece checks", ["ops"], "op",
+      { k: "mc", q: "A caliper reads to 0.01 mm. Its accuracy is ±0.02 mm. A ±0.01 mm tolerance comes up. What do you do?", a: ["Use a better instrument, like a micrometer", "Use the caliper, it shows 0.01", "Measure twice with the caliper", "Round the reading"], why: "The caliper can't guarantee better than ±0.02." }],
+    ["CNC Setup Technician", "51-9161", "Workholding, touch-off and prove-out", ["setup", "ops"], "op",
+      { k: "num", q: "In a 3-2-1 setup, how many points sit on the secondary face?", ans: 2, tol: 0, unit: "", why: "3 primary, 2 secondary, 1 tertiary." }],
+    ["CNC Setup Machinist", "51-4041", "Setup plus program edits", ["setup", "mill"], "mach",
+      { k: "type", q: "Write the line that picks up tool length offset 2 at Z1. with the coolant on.", ans: ["G43 H02 Z1. M08"], why: "G43 H02 Z1. M08" }],
+    ["CNC Programmer", "51-9162", "CAM, post-processors and controller dialects", ["cam", "mill", "turn"], "prog",
+      { k: "mc", q: "You post a lathe program for system A and run it on a system B control. What happens to G90?", a: ["It becomes absolute mode instead of the OD cycle", "Nothing, G codes are universal", "It becomes inch mode", "It becomes feed per minute"], why: "Same number, different meaning." }],
+    ["CNC Applications Engineer", null, "Cycle-time studies, runoffs and customer training; job postings mention 25 to 50% travel", ["cam", "lean"], "eng",
+      { k: "num", q: "A 90 mm cut at 450 mm/min. Cut time in minutes?", ans: 0.2, tol: 0.001, unit: "min", why: "Tc = length / feed = 90 / 450." }],
+    ["CNC Manufacturing Engineer", "17-2112.03", "Process planning, FMEA and control plans", ["plan", "lean", "stats"], "eng",
+      { k: "mc", q: "Which date did the AIAG Control Plan 1st edition take effect?", a: ["1 March 2024", "1 January 2019", "1 June 2021", "1 March 2026"], why: "1 March 2024." }],
+    ["CNC Process Engineer", "17-2112", "Capability studies and DMAIC", ["stats", "lean"], "eng",
+      { k: "num", q: "USL 10.05, LSL 9.95, mean 10.01, s 0.01. Cpk?", ans: 1.333, tol: 0.002, unit: "", why: "min(0.04, 0.06) / 0.03 = 1.33." }],
+    ["CNC Production Engineer", null, "Throughput and OEE (inferred, not sourced)", ["lean"], "eng",
+      { k: "mc", q: "Where do most plants' OEE figures land?", a: ["Around 60%", "Around 85%", "Around 99%", "Around 30%"], why: "85% is the world-class benchmark; most plants are near 60%." }, "The research found no sourced duties for Production Engineer. This lesson teaches the closest sourced skills."],
+    ["CNC Maintenance Technician", "49-9041", "PM intervals, ballbar tests and lockout/tagout", ["maint"], null,
+      { k: "mc", q: "Before you open a guard to work on a machine, which OSHA standard applies?", a: ["1910.147 lockout/tagout", "1910.212 guarding", "ISO 2768-1", "Z540.3"], why: "Energy control before servicing." }],
+    ["CNC Machine Technician", "49-9041", "Machine repair and alignment (a loose title)", ["maint"], null,
+      { k: "mc", q: "A small-radius ballbar test is best at showing...", a: ["Servo mismatch", "Squareness", "Coolant contamination", "Tool wear"], why: "Small radius, servo mismatch. Large radius, squareness." }],
+    ["CNC Turning Specialist", "51-4041", "G71, G70 and G76 cycles, CSS and inserts", ["turn"], "mach",
+      { k: "sim", q: "System A lathe: clamp the spindle at 3000 RPM, then start constant surface speed at 400 SFM clockwise.", cfg: LATHE_Q, start: "G18 G20 G40 G99\n", goal: (r) => (r.final.clamp === 3000 && r.final.css && r.final.spindle === 3 && r.final.S === 400 ? null : "Need G50 S3000, then G96 S400 M03."), why: "G50 S3000 / G96 S400 M03" }],
+    ["CNC Milling Specialist", "51-4041", "Canned cycles, cutter comp and chip thinning", ["mill"], "mach",
+      { k: "num", q: "RCTF at 25% radial stepover?", ans: 1.155, tol: 0.002, unit: "", why: "1 / √(1 − 0.5²) = 1.155." }],
+    ["CNC Lathe Operator", "51-9161", "Turret T-word offsets and diameter X", ["ops", "turn"], "op",
+      { k: "type", q: "Write the T word for turret station 3 with offset 3.", ans: ["T0303"], why: "Tool and offset together." }],
+    ["CNC Grinding Specialist", "51-4041", "Wheel marking and centerless setup", ["grind"], "mach",
+      { k: "mc", q: "In A46-H12V, what is 12?", a: ["The structure", "The grit", "The grade", "The bond"], why: "Abrasive, grain, grade, structure, bond." }],
+    ["5-Axis CNC Machinist", "51-4041", "3+2 versus simultaneous work and rotary axes", ["5ax", "mill"], "mach",
+      { k: "mc", q: "Which letter is the rotary axis about Z?", a: ["C", "A", "B", "W"], why: "C about Z." }],
+    ["Swiss-Type CNC Machinist", "51-4041", "Guide bushing and sliding headstock", ["swiss", "turn"], "mach",
+      { k: "mc", q: "For a very short part on a Swiss-type, you might run...", a: ["Bushless mode", "Without a spindle", "In G17", "With a longer bar"], why: "Bushless mode suits short parts." }],
+    ["EDM Machinist", "51-4041", "Wire and sinker physics and recast", ["edm"], "mach",
+      { k: "mc", q: "Sinker EDM electrodes are usually...", a: ["Graphite or copper", "Carbide", "Ceramic", "Brass wire"], why: "Graphite or copper, in oil." }],
+    ["Wire EDM Programmer", "51-9162", "Wire path programming", ["edm", "cam"], "prog",
+      { k: "mc", q: "A wire EDM part must be...", a: ["Electrically conductive", "Softer than 30 HRC", "Non-magnetic", "Under 50 mm thick"], why: "EDM needs conduction." }],
+    ["Die-Sinking EDM Technician", "51-4111", "Electrode design and wear", ["edm", "die"], "tool",
+      { k: "mc", q: "Sinker EDM runs in...", a: ["Oil", "Deionized water", "Air", "Coolant mist"], why: "Wire uses deionized water; sinker uses oil." }],
+    ["Manual Machinist", "51-4041", "Manual lathe and mill, layout and benchwork", ["turn", "mill"], "mach",
+      { k: "num", q: "HSS drill, 100 SFM, 0.5 in diameter. RPM?", ans: 764, tol: 1, unit: "RPM", why: "12 × 100 / (π × 0.5) = 764." }],
+    ["Precision Machinist", "51-4041", "Tight tolerances and deeper metrology", ["cal", "stats"], "mach",
+      { k: "num", q: "Tolerance ±0.01 mm at 4:1 TUR. Largest acceptable uncertainty, in mm?", ans: 0.0025, tol: 0.0001, unit: "mm", why: "0.01 / 4." }],
+    ["Toolmaker", "51-4111", "Fixtures, gauges and hardened steel", ["fix", "die"], "tool",
+      { k: "mc", q: "Which insert grade family suits steel above about 50 HRC?", a: ["CBN", "PCD", "Uncoated HSS", "AlTiN-coated for aluminium"], why: "CBN for hardened steel; PCD dissolves in iron." }],
+    ["Tool and Die Maker", "51-4111", "Die clearance and punch and die sets", ["die", "fix"], "tool",
+      { k: "num", q: "Washington tool and die apprenticeship, in hours?", ans: 10000, tol: 0, unit: "h", why: "10,000 in Washington, 8,000 in Massachusetts." }],
+    ["Jig and Fixture Maker", "51-4111", "3-2-1 location and clamping", ["fix"], "tool",
+      { k: "mc", q: "A clamp's job is to...", a: ["Hold the part against the locators", "Locate the part", "Measure the part", "Replace a locator"], why: "Locators locate, clamps hold." }],
+    ["Mold Maker", "51-4111", "Sprue, runner, gate, core and cavity, ejection", ["mold", "edm"], "tool",
+      { k: "mc", q: "Which part of a mold controls where plastic enters the cavity?", a: ["The gate", "The sprue", "The ejector pin", "The core"], why: "The gate is the cavity's entry." }],
+    ["Production Machinist", "51-4041", "Cycle time, tool life and SPC at the machine", ["lean", "stats"], "mach",
+      { k: "num", q: "Carbide, n = 0.25, C = 1500. Tool life at 600 ft/min, in minutes?", ans: 39, tol: 0.5, unit: "min", why: "(1500/600)^4 = 39 min. A 20% speed-up halves the life." }],
+    ["Prototype Machinist", "51-4041", "One-off setups", ["setup", "mill"], "mach",
+      { k: "sim", q: "On the mill, starting above X0 Y0 at Z0.1 with the spindle on: feed to Z-0.1 at F10 and cut a 1 in square, X0 Y0 to X1 Y0 to X1 Y1 to X0 Y1 and back.", cfg: MILL_Q, start: "G20 G17 G40 G49 G80 G90 G94\nG00 X0. Y0. S2000 M03\nZ0.1\n", goal: (r) => ([[1, 0], [1, 1], [0, 1]].every(([x, y]) => visits(r, [x, y, -0.1])) ? null : "The path must reach X1 Y0, X1 Y1 and X0 Y1 at Z-0.1."), why: "G01 Z-0.1 F10. / X1. / Y1. / X0. / Y0." }, "The research found no sourced duties for Prototype Machinist. This lesson teaches the closest sourced skills."],
+    ["Manufacturing Technician", null, "Undefined; treated as a generalist", ["ops", "lean"], null,
+      { k: "mc", q: "SMED tries to turn internal setup steps into...", a: ["External steps", "Inspection steps", "Maintenance steps", "Night-shift steps"], why: "External steps happen while the machine runs." }, "The research found no sourced duties for Manufacturing Technician. This lesson teaches a generalist base."],
+    ["Machining Supervisor", "51-1011", "Scheduling, TWI and safety enforcement", ["lead", "lean"], null,
+      { k: "mc", q: "In TWI Job Instruction, which step comes after presenting the operation?", a: ["Try out performance", "Prepare the worker", "Follow up", "Present again"], why: "Prepare, present, try out, follow up." }],
+    ["Production Supervisor", "51-1011", "Scheduling, TWI and safety, plant-wide", ["lead", "lean"], null,
+      { k: "mc", q: "Which of these is the HSE's trigger for immediate action on metalworking fluid?", a: ["A dipslide of 10⁶ cfu/ml", "A pH of 7", "A fluid level below half", "Any visible foam"], why: "10⁶ cfu/ml or more." }],
+    ["Manufacturing Manager", "11-3051", "Budgets, OEE and lean", ["lean", "lead"], "eng",
+      { k: "mc", q: "OEE is...", a: ["Availability × Performance × Quality", "Output ÷ hours", "Uptime ÷ planned time", "Good parts ÷ all parts"], why: "Three factors multiplied." }],
+    ["Machine Shop Manager", "11-3051", "Quoting, capacity and staffing", ["lean", "lead"], "eng",
+      { k: "num", q: "Quoting a 300 mm cut at 150 mm/min. Cut time in minutes?", ans: 2, tol: 0, unit: "min", why: "Tc = 300 / 150." }],
+    ["Metrology Technician", "17-3028", "Calibration, uncertainty and traceability", ["cal"], "qual",
+      { k: "mc", q: "Traceability to NIST means...", a: ["An unbroken chain of calibrations, each with stated uncertainty", "The gauge was made in the US", "The gauge was checked once", "The reading is exact"], why: "Unbroken chain with uncertainties." }],
+    ["CMM Programmer", null, "Probe qualification and DMIS", ["cmm", "cal"], "qual",
+      { k: "mc", q: "Before measuring, a CMM program usually aligns the part...", a: ["3-2-1, like a fixture", "By eye", "Only on one face", "After the report"], why: "Same logic as 3-2-1 location." }],
+    ["Quality Control Technician", "51-9061", "Inspection, gauges and SPC", ["stats", "cal"], "qual",
+      { k: "mc", q: "A gage study shows 35% R&R. Verdict?", a: ["Unacceptable", "Acceptable", "Conditional", "Excellent"], why: "Over 30% is unacceptable." }],
+    ["Manufacturing Quality Engineer", "17-2112", "PPAP, FAI, 8D and Cpk", ["quality", "stats"], "qual",
+      { k: "mc", q: "PPAP expects initial studies to show...", a: ["Ppk above 1.67", "Cpk above 1.00", "Cp of exactly 1.33", "Zero defects"], why: "Ppk > 1.67 initial, Cpk ≥ 1.33 ongoing." }],
+  ];
+  const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  function roleUnit(name) {
+    const r = ROLES.find((x) => x[0] === name);
+    if (!r) return null;
+    const [, code, focus, br, cred, own, gap] = r;
+    const facts = [];
+    if (code) facts.push([`Closest O*NET occupation: ${code} ${OCC[code] || OCC[code.split(".")[0]] || ""}.${PAY[code] ? ` ${PAY[code][0].toUpperCase() + PAY[code].slice(1)}.` : ""}`, PAY[code] ? `${SRC.onet}; ${SRC.bls}` : SRC.onet]);
+    else facts.push(["This title has no O*NET occupation of its own. It is an employer job title.", SRC.onet]);
+    facts.push([`What this role adds on top of the shared core: ${focus}.`, SRC.rep]);
+    if (cred) facts.push([CRED[cred], SRC.rep]);
+    const others = ROLES.filter((x) => x[0] !== name && x[2] !== focus).map((x) => x[2]);
+    const qs = [
+      code
+        ? { k: "mc", q: `Which O*NET occupation is the closest match for ${name}?`, a: [`${code} ${OCC[code] || OCC[code.split(".")[0]]}`, ...shuffle(Object.keys(OCC).filter((c) => c !== code && OCC[c] !== OCC[code])).slice(0, 3).map((c) => `${c} ${OCC[c]}`)], why: `The report anchors ${name} to ${code}.` }
+        : { k: "mc", q: `Does ${name} have its own O*NET occupation?`, a: ["No, it's an employer job title", "Yes, 51-4041", "Yes, 17-2112", "Yes, 51-9161"], why: "The report found no O*NET code for it." },
+      { k: "mc", q: `What does ${name} go deeper into than the shared core?`, a: [focus, ...shuffle(others).slice(0, 3)], why: focus + "." },
+      own,
+    ];
+    return { id: "r-" + slug(name), title: name, facts, qs, gap: gap || BR[br[0]]?.gap && null, branches: br };
+  }
+  function unitsFor(role) {
+    const ru = roleUnit(role);
+    const list = [];
+    if (ru) list.push(ru);
+    list.push(...CORE);
+    for (const b of ru ? ru.branches : []) list.push({ id: "b-" + b, ...BR[b] });
+    return list;
+  }
+
+  // ---------- code-answer normaliser ----------
+  const normCode = (s) => String(s).toUpperCase().replace(/[;()]/g, " ").trim().split(/\s+/).filter(Boolean)
+    .map((w) => { const m = w.match(/^([A-Z])([+-]?)0*(\d*)(\.?)(\d*)$/); if (!m) return w; let [, L, sg, a, , f] = m; f = f.replace(/0+$/, ""); return L + sg + (a || "0") + (f ? "." + f : ""); })
+    .sort().join(" ");
+
+  // ---------- mount ----------
+  function mount(eng, host, opt) {
+    const P = (eng.project.cnc ||= defaults("mill"));
+    P.done ||= {};
+    const side = host.querySelector(".eng-side");
+    const guide = side.querySelector(".eng-guide");
+    const wrap = document.createElement("div");
+    wrap.className = "cnc-kit";
+    guide.after(wrap);
+    let result = null, stepAt = -1, anim = 0, preview = null;
+    const k = () => (P.units === "inch" ? 1 : 0.1);
+    const toEng = (p, cfg) => (cfg.machine === "mill" ? [p[0] * kOf(cfg), p[2] * kOf(cfg), -p[1] * kOf(cfg)] : [p[0] * kOf(cfg), p[1] * kOf(cfg), 0]);
+    const kOf = (cfg) => (cfg.units === "inch" ? 1 : 0.1);
+
+    function entity(name, base) {
+      let e = eng.project.entities.find((x) => x.name === name);
+      if (!e) { e = eng.add({ name, ...base }); eng.select(null); }
+      return e;
+    }
+    function syncScene(cfg = P, toolPos) {
+      const kk = kOf(cfg), s = cfg.stock;
+      eng.project.plane2d = cfg.machine === "mill" ? "top" : "front";
+      eng.gridNote = cfg.units === "inch" ? "1 square = 1 in" : "1 square = 10 mm";
+      eng.viewNote = cfg.machine === "mill" ? `top view  X→  Y↑  ${eng.gridNote}` : `lathe  Z→  X↑ (radius)  G2 draws clockwise in this view  ${eng.gridNote}`;
+      const stock = entity("cnc stock", { id: 900001, shape: "box", color: "#b9c0c7" });
+      const tool = entity("cnc tool", { id: 900002, shape: "cylinder", color: "#ffc21a" });
+      if (cfg.machine === "mill") {
+        const b = stockBox(cfg);
+        Object.assign(stock, { shape: "box", x: b.cx * kk, y: (-s.h / 2) * kk, z: -b.cy * kk, sx: s.w * kk, sy: s.h * kk, sz: s.d * kk, rx: 0, ry: 0, rz: 0 });
+        const Lt = cfg.units === "inch" ? 2 : 50, p = toolPos || homeOf(cfg);
+        Object.assign(tool, { shape: "cylinder", x: p.x * kk, y: (p.z + Lt / 2) * kk, z: -p.y * kk, sx: (s.tool || 0.5) * kk, sz: (s.tool || 0.5) * kk, sy: Lt * kk, rx: 0, ry: 0, rz: 0 });
+      } else {
+        Object.assign(stock, { shape: "cylinder", x: (-s.len / 2) * kk, y: 0, z: 0, sx: s.dia * kk, sz: s.dia * kk, sy: s.len * kk, rx: 0, ry: 0, rz: 90 });
+        const sz = cfg.units === "inch" ? 0.2 : 0.5, p = toolPos || homeOf(cfg);
+        Object.assign(tool, { shape: "box", x: p.z * kk, y: p.x * kk + sz * 0.7071, z: 0, sx: sz, sy: sz, sz: sz, rx: 0, ry: 0, rz: 45 });
+      }
+      eng.need = true;
+    }
+    const COLORS = { feed: "#2f86cf", rapid: "#db4453", drill: "#44a61c", thread: "#2f86cf", contour: "#2f86cf" };
+    function overlaysUpTo(res, cfg, n) {
+      const out = [];
+      for (const s of res.segs) {
+        if (s.si > n) break;
+        out.push({ pts: s.pts.map((p) => toEng(p, cfg)), color: COLORS[s.type], dash: s.type === "rapid" || s.type === "contour", width: s.type === "thread" ? 3 : 2 });
+        if (s.crash) {
+          const c = toEng(s.crash, cfg), d = 0.18;
+          const off = cfg.machine === "mill" ? [[-d, 0, -d], [d, 0, d], [-d, 0, d], [d, 0, -d]] : [[-d, -d, 0], [d, d, 0], [-d, d, 0], [d, -d, 0]];
+          const at = (o) => c.map((v, i) => v + o[i]);
+          out.push({ pts: [at(off[0]), at(off[1])], color: "#db4453", width: 3 }, { pts: [at(off[2]), at(off[3])], color: "#db4453", width: 3 });
+        }
+      }
+      return out;
+    }
+    function show(res, cfg, n) {
+      eng.setOverlays(overlaysUpTo(res, cfg, n));
+      const sn = res.snaps[Math.min(n, res.snaps.length - 1)];
+      syncScene(cfg, sn ? sn.pos : undefined);
+      readout(res, cfg, sn);
+    }
+
+    wrap.innerHTML = `
+      <section class="gd-card cnc-card"><div class="gd-card__body">
+        <h2 class="gd-card__title t-heading">CNC simulator</h2>
+        <div class="cnc-row">
+          <label class="eng-field">Machine<select data-c="machine"><option value="mill">Mill</option><option value="lathe">Lathe</option></select></label>
+          <label class="eng-field">Control<select data-c="dialect"></select></label>
+          <label class="eng-field">Stock units<select data-c="units"><option value="inch">inch</option><option value="mm">mm</option></select></label>
+        </div>
+        <p class="t-small cnc-dnote" hidden></p>
+        <div class="cnc-row cnc-stock"></div>
+        <label class="eng-field">Program<textarea class="eng-script mono cnc-prog" rows="12" spellcheck="false" data-c="program"></textarea></label>
+        <label class="cnc-check t-small"><input type="checkbox" data-c="blockDelete"> Block delete on (skip lines that start with /)</label>
+        <div class="cnc-row">
+          <button type="button" class="gd-btn gd-btn--sm" data-a="run"><span class="gd-btn__label">Run</span></button>
+          <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-a="step"><span class="gd-btn__label">Step</span></button>
+          <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-a="reset"><span class="gd-btn__label">Reset</span></button>
+          <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-a="sample"><span class="gd-btn__label">Load sample</span></button>
+        </div>
+        <p class="cnc-read mono t-small" aria-live="polite"></p>
+        <ul class="cnc-issues"></ul>
+      </div></section>
+      <section class="gd-card cnc-card"><div class="gd-card__body cnc-lessons"></div></section>
+      <section class="gd-card cnc-card"><div class="gd-card__body">
+        <h2 class="gd-card__title t-heading">Speeds and feeds</h2>
+        <div class="cnc-row">
+          <label class="eng-field">Material<select data-f="mat">${SFM.map((m, i) => `<option value="${i}">${esc(m[0])}</option>`).join("")}</select></label>
+          <label class="eng-field">Tool<select data-f="tool"><option value="1">Carbide</option><option value="2">HSS</option></select></label>
+        </div>
+        <div class="cnc-row">
+          <label class="eng-field">Diameter (in)<input type="number" step="any" min="0" value="0.5" data-f="d"></label>
+          <label class="eng-field">Teeth<input type="number" step="1" min="1" value="3" data-f="z"></label>
+          <label class="eng-field">Chip load (in)<input type="number" step="any" min="0" value="0.002" data-f="cl"></label>
+          <label class="eng-field">Stepover %<input type="number" step="any" min="1" max="100" value="50" data-f="ae"></label>
+        </div>
+        <p class="cnc-calc mono t-small"></p>
+        <p class="t-small">Starting speeds from UPenn's table. Where it says 600+, the calculator uses 600. Tune from there.</p>
+      </div></section>`;
+    const $ = (s) => wrap.querySelector(s);
+    const prog = $(".cnc-prog");
+
+    function renderControls() {
+      $('[data-c="machine"]').value = P.machine;
+      $('[data-c="units"]').value = P.units;
+      $('[data-c="blockDelete"]').checked = !!P.blockDelete;
+      const ds = DIALECTS[P.machine];
+      if (!ds.some((d) => d.id === P.dialect)) P.dialect = ds[0].id;
+      $('[data-c="dialect"]').innerHTML = ds.map((d) => `<option value="${d.id}" ${d.id === P.dialect ? "selected" : ""}>${esc(d.name)}</option>`).join("");
+      const note = ds.find((d) => d.id === P.dialect)?.note;
+      $(".cnc-dnote").hidden = !note; $(".cnc-dnote").textContent = note || "";
+      const u = P.units === "inch" ? "in" : "mm", s = P.stock;
+      const f = (key, label, v) => `<label class="eng-field">${label} (${u})<input type="number" step="any" min="0.01" value="${v}" data-s="${key}"></label>`;
+      $(".cnc-stock").innerHTML = P.machine === "mill"
+        ? f("w", "Width X", s.w) + f("d", "Depth Y", s.d) + f("h", "Height Z", s.h) + `<label class="eng-field">Zero<select data-s="zero"><option value="corner" ${s.zero === "corner" ? "selected" : ""}>Front left corner</option><option value="center" ${s.zero === "center" ? "selected" : ""}>Centre</option></select></label>` + f("tool", "Cutter dia", s.tool)
+        : f("dia", "Stock dia", s.dia) + f("len", "Length", s.len);
+      if (prog.value !== P.program) prog.value = P.program;
+    }
+    function save() { eng.dirty(true, "cnc"); }
+
+    function readout(res, cfg, sn) {
+      const el = $(".cnc-read");
+      if (!res || !sn) { el.textContent = preview ? "Showing a lesson program. Press Run to go back to yours." : "Press Run to simulate the program."; return; }
+      const mill = cfg.machine === "mill", p = sn.pos;
+      const pos = mill ? `X${fmt(p.x)} Y${fmt(p.y)} Z${fmt(p.z)}` : `X${fmt(p.x * 2)} (dia) Z${fmt(p.z)}`;
+      const t = sn.t, mm = Math.floor(t), ss = ((t - mm) * 60).toFixed(1).padStart(4, "0");
+      el.textContent = `${preview ? "Lesson program. " : ""}Line ${sn.line}   ${pos}   F${sn.F} S${isFinite(sn.S) ? Math.round(sn.S) : "max"}${sn.css ? " (CSS)" : ""}   ${mm}:${ss} feed time, rapids not timed`;
+    }
+    function renderIssues(res) {
+      const L = { error: "Error", crash: "Crash", warn: "Warning", info: "Note" };
+      $(".cnc-issues").innerHTML = (res?.issues || []).map((i, n) =>
+        `<li><button type="button" class="cnc-issue cnc-issue--${i.level}" data-line="${i.line}" data-n="${n}"><span class="gd-chip">${L[i.level]}</span> <span class="mono">line ${i.line}</span> ${esc(i.msg)}</button></li>`).join("")
+        || (res ? `<li class="t-small">No problems found.</li>` : "");
+    }
+    function selectLine(n) {
+      const lines = prog.value.split("\n"); let a = 0;
+      for (let i = 0; i < n - 1 && i < lines.length; i++) a += lines[i].length + 1;
+      prog.focus(); prog.setSelectionRange(a, a + (lines[n - 1] || "").length);
+    }
+    function simulate() {
+      if (eng.playing) eng.stop();
+      preview = null;
+      result = run(P.program, P);
+      renderIssues(result);
+      return result;
+    }
+    function animateRun() {
+      cancelAnimationFrame(anim);
+      const res = simulate(), n = res.snaps.length;
+      if (!n) { show(res, P, 0); eng.dirty(true, "cnc"); return; }
+      if (res.stopped) sfx("wrong"); else sfx("tap");
+      if (reduced()) { stepAt = n - 1; show(res, P, stepAt); save(); return; }
+      const dur = Math.min(8000, Math.max(3000, n * 150)), t0 = performance.now();
+      const tick = (now) => {
+        if (!host.isConnected) return;
+        const f = Math.min(1, (now - t0) / dur);
+        stepAt = Math.min(n - 1, Math.floor(f * n));
+        show(res, P, stepAt);
+        if (f < 1) anim = requestAnimationFrame(tick); else save();
+      };
+      anim = requestAnimationFrame(tick);
+    }
+    function step() {
+      cancelAnimationFrame(anim);
+      if (!result || preview) { simulate(); stepAt = -1; }
+      if (stepAt >= result.snaps.length - 1) { sfx("unselect"); return; }
+      stepAt++;
+      show(result, P, stepAt);
+      selectLine(result.snaps[stepAt].line);
+      sfx("tap");
+    }
+    function reset() {
+      cancelAnimationFrame(anim); stepAt = -1; preview = null; result = null;
+      eng.setOverlays([]); syncScene(); readout(); renderIssues(null);
+    }
+
+    wrap.addEventListener("click", (ev) => {
+      const b = ev.target.closest("button"); if (!b) return;
+      const a = b.dataset.a;
+      if (a === "run") animateRun();
+      else if (a === "step") step();
+      else if (a === "reset") { reset(); sfx("unselect"); }
+      else if (a === "sample") { P.program = sample(P.machine, P.dialect); if (P.machine === "mill" && P.units === "inch") Object.assign(P.stock, { w: 4, d: 3, h: 1, zero: "corner" }); if (P.machine === "lathe" && P.units === "inch") Object.assign(P.stock, { dia: 2, len: 3 }); renderControls(); reset(); save(); sfx("select"); if (P.units !== "inch") showNote("The samples are written in inches (G20), so they draw at the right size on mm stock too, converted."); }
+      else if (b.dataset.line) { selectLine(+b.dataset.line); }
+      else if (b.dataset.unit) openLesson(b.dataset.unit);
+    });
+    function showNote(t) { const r = $(".cnc-read"); r.textContent = t; }
+    wrap.addEventListener("change", (ev) => {
+      const t = ev.target;
+      if (t.dataset.c === "machine") {
+        const d = defaults(t.value);
+        Object.assign(P, { machine: t.value, dialect: d.dialect, stock: d.stock, program: "" });
+        if (P.units === "mm") P.stock = t.value === "mill" ? { w: 100, d: 75, h: 25, zero: "corner", tool: 12 } : { dia: 50, len: 75 };
+        renderControls(); reset(); save(); sfx("select");
+      } else if (t.dataset.c === "dialect") { P.dialect = t.value; renderControls(); result = null; save(); sfx("select"); }
+      else if (t.dataset.c === "units") {
+        const f = t.value === "mm" ? 25.4 : 1 / 25.4; P.units = t.value;
+        for (const key of Object.keys(P.stock)) if (typeof P.stock[key] === "number") P.stock[key] = +(P.stock[key] * f).toFixed(3);
+        renderControls(); reset(); save();
+      } else if (t.dataset.c === "blockDelete") { P.blockDelete = t.checked; save(); }
+      else if (t.dataset.s) { const v = t.dataset.s === "zero" ? t.value : parseFloat(t.value); if (t.dataset.s === "zero" || (v > 0 && isFinite(v))) { P.stock[t.dataset.s] = v; syncScene(); save(); } }
+      else if (t.dataset.f) calc();
+    });
+    wrap.addEventListener("input", (ev) => {
+      if (ev.target === prog) { P.program = prog.value; result = null; clearTimeout(prog._t); prog._t = setTimeout(save, 600); }
+      else if (ev.target.dataset.f) calc();
+    });
+
+    function calc() {
+      const g = (n) => parseFloat($(`[data-f="${n}"]`).value);
+      const m = SFM[+$('[data-f="mat"]').value], tool = +$('[data-f="tool"]').value;
+      const sfm = m[tool], d = g("d"), z = g("z"), cl = g("cl"), ae = Math.min(100, Math.max(1, g("ae") || 50));
+      if (!(d > 0) || !(z > 0) || !(cl > 0)) { $(".cnc-calc").textContent = "Enter a diameter, teeth and chip load above zero."; return; }
+      const rpm = (12 * sfm) / (PI * d), f = rctf(ae);
+      $(".cnc-calc").innerHTML = `${esc(m[0])}, ${tool === 1 ? "carbide" : "HSS"}: ${sfm}${m[3] && tool === 1 ? "+" : ""} SFM<br>RPM = 12 × ${sfm} / (π × ${d}) = ${Math.round(rpm)}<br>Feed = ${Math.round(rpm)} × ${z} × ${cl} = ${(rpm * z * cl).toFixed(1)} ipm` +
+        (ae < 50 ? `<br>At ${ae}% stepover RCTF = ${f.toFixed(3)}: chip load ${(cl * f).toFixed(4)} keeps the same real chip, feed ${(rpm * z * cl * f).toFixed(1)} ipm` : "");
+    }
+
+    // ---------- lessons card ----------
+    function renderLessons() {
+      const units = unitsFor(opt.role), done = units.filter((u) => P.done[u.id] != null).length;
+      $(".cnc-lessons").innerHTML = `
+        <h2 class="gd-card__title t-heading">Lessons for ${esc(opt.role)}</h2>
+        <div class="gd-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${units.length}" aria-valuenow="${done}" aria-label="Units done"><div class="gd-progress__fill" style="width:${(done / units.length) * 100}%"></div></div>
+        <p class="t-small">${done} of ${units.length} units done. Your role's unit first, then the core every CNC role shares, then your branches.</p>
+        <ul class="cnc-units">${units.map((u) => `<li><button type="button" class="cnc-unit" data-unit="${u.id}">
+          <span class="cnc-unit__t">${esc(u.title)}</span>
+          <span class="t-small">${P.done[u.id] != null ? `Best ${Math.round(P.done[u.id] * 100)}%` : "Not started"}${u.gap ? ` <span class="gd-chip cnc-gap">Research gap</span>` : ""}</span></button></li>`).join("")}</ul>`;
+    }
+    host.querySelector('[data-eng="role"]')?.addEventListener("change", () => setTimeout(renderLessons, 0));
+
+    // ---------- lesson drawer ----------
+    let drawer = null;
+    function openLesson(id) {
+      const unit = unitsFor(opt.role).find((u) => u.id === id);
+      if (!unit) return;
+      drawer?.remove();
+      cancelAnimationFrame(anim);
+      const d = (drawer = document.createElement("div"));
+      d.className = "cnc-modal gd-card"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", unit.title); d.tabIndex = -1;
+      document.body.appendChild(d);
+      const S = { phase: "facts", queue: unit.qs.map((_, i) => i), miss: new Set(), seen: new Set(), wrongs: 0, total: unit.qs.length };
+      const close = () => { d.remove(); drawer = null; document.removeEventListener("keydown", onKey); renderLessons(); };
+      const onKey = (e) => { if (e.key === "Escape") close(); };
+      document.addEventListener("keydown", onKey);
+      sfx("whoosh");
+
+      const head = () => `<div class="cnc-modal__head"><p class="t-heading">${esc(unit.title)}</p><button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-l="close"><span class="gd-btn__label">Close</span></button></div>
+        <div class="gd-progress"><div class="gd-progress__fill" style="width:${S.phase === "facts" ? 0 : ((S.total - S.queue.length) / S.total) * 100}%"></div></div>`;
+      function render() {
+        if (S.phase === "facts") {
+          d.innerHTML = head() + `${unit.gap ? `<p class="cnc-gapnote t-small"><span class="gd-chip cnc-gap">Research gap</span> ${esc(unit.gap)}</p>` : ""}
+            <ul class="cnc-facts">${unit.facts.map(([t, s]) => `<li><p>${esc(t)}</p><p class="t-small">Source: ${esc(s)}</p></li>`).join("")}</ul>
+            <button type="button" class="gd-btn gd-btn--block" data-l="start"><span class="gd-btn__label">Start questions</span></button>`;
+        } else if (S.phase === "done") {
+          const score = (S.total - S.miss.size) / S.total;
+          P.done[unit.id] = Math.max(P.done[unit.id] ?? 0, score); save();
+          d.innerHTML = head() + `<p class="t-heading">${Math.round(score * 100)}% right first time</p><p class="t-small">${S.miss.size ? `${S.miss.size} question${S.miss.size > 1 ? "s" : ""} took another try.` : "Every question right the first time."} Saved.</p>
+            <div class="cnc-row"><button type="button" class="gd-btn" data-l="close"><span class="gd-btn__label">Done</span></button><button type="button" class="gd-btn gd-btn--secondary" data-l="again"><span class="gd-btn__label">Try again</span></button></div>`;
+          sfx(score === 1 ? "goal" : "complete");
+        } else renderQ();
+        d.focus();
+      }
+      function renderQ() {
+        const qi = S.queue[0], q = unit.qs[qi];
+        let body = "";
+        if (q.k === "mc") {
+          q._order ||= shuffle(q.a.map((_, i) => i));
+          body = `<div class="cnc-tiles" role="radiogroup">${q._order.map((i) => `<button type="button" class="gd-tile" role="radio" aria-checked="false" data-i="${i}">${esc(q.a[i])}</button>`).join("")}</div>`;
+        } else if (q.k === "num") body = `<label class="eng-field">Answer${q.unit ? ` (${esc(q.unit)})` : ""}<input type="text" inputmode="decimal" autocomplete="off" data-in></label>`;
+        else if (q.k === "type") body = `<label class="eng-field">Code<input type="text" class="mono" autocomplete="off" spellcheck="false" data-in></label>`;
+        else body = `<label class="eng-field">Program (${esc(DIALECTS[q.cfg.machine].find((x) => x.id === q.cfg.dialect).name)}, inch)<textarea class="eng-script mono" rows="8" spellcheck="false" data-in>${esc(q.start || "")}</textarea></label>
+          <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-l="preview"><span class="gd-btn__label">Show in the view</span></button>`;
+        d.innerHTML = head() + `<form class="cnc-q"><p class="cnc-q__text">${esc(q.q)}</p>${body}<div class="cnc-fb"></div>
+          <button type="submit" class="gd-btn gd-btn--block" data-l="check"><span class="gd-btn__label">Check</span></button></form>`;
+        d.querySelector("[data-in]")?.focus();
+        const f = d.querySelector("form");
+        f.addEventListener("submit", (e) => { e.preventDefault(); f.dataset.state === "answered" ? next() : check(q, qi); });
+      }
+      function grade(q) {
+        const inp = d.querySelector("[data-in]");
+        if (q.k === "mc") { const s = d.querySelector('.gd-tile[aria-checked="true"]'); if (!s) return { none: true }; return { ok: +s.dataset.i === 0, tile: s }; }
+        const v = inp.value.trim(); if (!v) return { none: true };
+        if (q.k === "num") { const n = parseFloat(v.replace(",", ".")); if (!isFinite(n)) return { ok: false, msg: "Enter a number." }; const diff = Math.abs(n - q.ans); return { ok: diff <= q.tol + 1e-9, close: diff <= Math.max(q.tol * 3, Math.abs(q.ans) * 0.05) }; }
+        if (q.k === "type") return { ok: q.ans.some((a) => normCode(a) === normCode(v)) };
+        const res = run(inp.value, q.cfg), bad = res.issues.find((i) => i.level === "error" || i.level === "crash");
+        showPreview(res, q.cfg);
+        if (bad) return { ok: false, msg: `Line ${bad.line}: ${bad.msg}` };
+        const g = q.goal(res); return g ? { ok: false, msg: g } : { ok: true };
+      }
+      function check(q, qi) {
+        const r = grade(q);
+        if (r.none) { d.querySelector(".cnc-fb").innerHTML = `<p class="t-small">Pick or type an answer first.</p>`; return; }
+        const fb = d.querySelector(".cnc-fb"), f = d.querySelector("form");
+        f.dataset.state = "answered";
+        const repeat = S.seen.has(qi); S.seen.add(qi);
+        if (r.ok) sfx("correct"); else { sfx("wrong"); S.miss.add(qi); }
+        if (q.k === "mc") d.querySelectorAll(".gd-tile").forEach((t) => { t.disabled = true; if (+t.dataset.i === 0) t.classList.add("gd-tile--correct"); else if (t === r.tile) t.classList.add("gd-tile--incorrect"); });
+        const answer = q.k === "num" ? `The answer is ${q.ans}${q.unit && !q.unit.startsWith(":") ? " " + q.unit : ""}. ` : q.k === "type" ? `One answer: ${q.ans[0]}. ` : q.k === "sim" ? `One way: ${q.why} ` : "";
+        const title = r.ok ? "Right." : r.close ? "Close." : repeat ? "Still not it." : "Not this one.";
+        fb.innerHTML = `<div class="gd-feedback ${r.ok ? "" : "gd-feedback--incorrect"}" role="status"><span class="gd-feedback__badge" aria-hidden="true">${r.ok ? "✓" : "×"}</span>
+          <div class="gd-feedback__text"><p class="gd-feedback__title">${title}</p><div class="gd-feedback__message">${r.msg ? esc(r.msg) + " " : ""}${r.ok ? esc(q.why) : esc(answer + (q.k === "sim" ? "" : q.why))}</div></div></div>`;
+        f.querySelector('[data-l="check"] .gd-btn__label').textContent = "Continue";
+        S.queue.shift();
+        if (!r.ok) S.queue.push(qi);
+      }
+      function next() { if (!S.queue.length) S.phase = "done"; render(); }
+      d.addEventListener("click", (ev) => {
+        const b = ev.target.closest("button"); if (!b) return;
+        const l = b.dataset.l;
+        if (l === "close") return close();
+        if (l === "start") { S.phase = "q"; sfx("learn"); return render(); }
+        if (l === "again") { Object.assign(S, { phase: "q", queue: unit.qs.map((_, i) => i), miss: new Set(), seen: new Set() }); return render(); }
+        if (l === "preview") { const q = unit.qs[S.queue[0]]; showPreview(run(d.querySelector("[data-in]").value, q.cfg), q.cfg); sfx("tap"); return; }
+        if (b.classList.contains("gd-tile") && !b.disabled) {
+          d.querySelectorAll(".gd-tile").forEach((t) => { t.classList.toggle("gd-tile--selected", t === b); t.setAttribute("aria-checked", t === b); });
+          sfx("select");
+        }
+      });
+      render();
+    }
+    function showPreview(res, cfg) {
+      cancelAnimationFrame(anim);
+      preview = cfg; result = null;
+      const n = res.snaps.length - 1;
+      eng.setOverlays(overlaysUpTo(res, cfg, Math.max(0, n)));
+      const sn = res.snaps[n];
+      syncScene(cfg, sn ? sn.pos : undefined);
+      readout(res, cfg, sn);
+    }
+
+    renderControls(); calc(); renderLessons();
+    syncScene();
+    readout();
+    if (P.program) { result = run(P.program, P); renderIssues(result); stepAt = result.snaps.length - 1; show(result, P, Math.max(0, stepAt)); }
+  }
+
+  window.Engine.kits.cnc = {
+    next: "Next, the CNC simulator below: press Load sample, then Run. Your role's lessons are under it.",
+    mount,
+    _test: { run, sample, normCode, unitsFor, ROLES },
+  };
+})();
