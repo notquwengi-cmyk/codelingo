@@ -457,6 +457,7 @@ button.track-unit { width: 100%; margin: 0; padding: var(--space-2); border: 0; 
 button.track-unit:hover { background: var(--paper-200); }
 button.track-unit:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 button.track-unit:disabled { cursor: default; background: none; }
+.begin-video { display: block; width: 100%; aspect-ratio: 16 / 9; margin: var(--space-3) 0 var(--space-2); border-radius: var(--radius-md); background: var(--paper-300); box-shadow: var(--shadow-sunken); }
 .track-unit.is-open .track-num { color: #fff; background: var(--clover-500); box-shadow: 0 3px 0 var(--clover-800); }
 .track-unit.is-done .track-num { color: var(--clover-800); background: var(--clover-100); }
 .track-unit.is-locked .track-text { opacity: .55; }

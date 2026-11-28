@@ -3,3 +3,9 @@ codelingo.exe
 *.exe
 *.WebView2/
 /data/
+video/*/.hyperframes/
+video/*/.thumbnails/
+video/*/node_modules/
+video/*/AGENTS.md
+video/*/CLAUDE.md
+video/check.json

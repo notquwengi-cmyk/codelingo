@@ -1,0 +1,78 @@
+<template>
+<style>
+#root{position:absolute;inset:0;background:#f4efe4;font-family:Nunito;color:#2e2a24;overflow:hidden}
+.dia{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.line{position:absolute;left:140px;top:104px;width:1640px;font:800 72px/1.12 Nunito;color:#2e2a24}
+.line span{display:inline-block}
+.hl{display:inline-block;background:#ffd75a;padding:0 16px;border-radius:14px}
+.src{position:absolute;left:140px;top:986px;width:1640px;font:800 30px/1.2 Nunito;color:#645b4e}
+.src span{display:inline-block}
+text{font-family:Nunito;font-weight:800}
+</style>
+<div id="root" data-composition-id="force" data-width="1920" data-height="1080">
+<svg class="dia" viewBox="0 0 1920 1080"><g id="force-wr">
+<circle id="force-cap" cx="1080" cy="600" r="28" fill="#fffaf0" stroke="#2e2a24" stroke-width="6"/>
+<g id="force-hand">
+<rect x="600" y="572" width="480" height="56" fill="#fffaf0"/>
+<line x1="600" y1="572" x2="1080" y2="572" stroke="#2e2a24" stroke-width="6" vector-effect="non-scaling-stroke"/>
+<line x1="600" y1="628" x2="1080" y2="628" stroke="#2e2a24" stroke-width="6" vector-effect="non-scaling-stroke"/>
+</g>
+<circle cx="520" cy="600" r="92" fill="#fffaf0" stroke="#2e2a24" stroke-width="6"/>
+<circle cx="520" cy="600" r="62" fill="#e6ddca" stroke="#2e2a24" stroke-width="6"/>
+<polygon points="564,600 542,638 498,638 476,600 498,562 542,562" fill="#fffaf0" stroke="#2e2a24" stroke-width="6" stroke-linejoin="round"/>
+<circle cx="520" cy="600" r="14" fill="#e6ddca" stroke="#2e2a24" stroke-width="4"/>
+<g id="force-arw">
+<line id="force-shaft" x1="1060" y1="300" x2="1060" y2="540" stroke="#c22a3a" stroke-width="12" stroke-linecap="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="0"/>
+<polygon id="force-head" points="1034,532 1086,532 1060,570" fill="#c22a3a"/>
+<text id="force-flab" x="1100" y="390" font-size="56" fill="#c22a3a">100 N</text>
+</g>
+</g><g id="force-dim" opacity="0">
+<line x1="520" y1="700" x2="520" y2="790" stroke="#8f8068" stroke-width="3"/>
+<g id="force-dimr"><line x1="1080" y1="650" x2="1080" y2="790" stroke="#8f8068" stroke-width="3"/>
+<polygon points="1080,760 1058,750 1058,770" fill="#2e2a24"/></g>
+<line id="force-dline" x1="520" y1="760" x2="1080" y2="760" stroke="#2e2a24" stroke-width="4" vector-effect="non-scaling-stroke"/>
+<polygon points="520,760 542,750 542,770" fill="#2e2a24"/>
+<text id="force-dlab" x="800" y="838" font-size="44" fill="#2e2a24" text-anchor="middle">0.25 m = 250 mm</text>
+</g><g id="force-wt" opacity="0"><line x1="1060" y1="628" x2="1060" y2="700" stroke="#2e2a24" stroke-width="4"/>
+<rect x="990" y="700" width="140" height="110" rx="10" fill="#e6ddca" stroke="#2e2a24" stroke-width="6"/>
+<text x="1060" y="772" font-size="44" fill="#2e2a24" text-anchor="middle">10 kg</text></g></svg>
+<div id="force-l1" class="clip line" data-hold data-start="0.4" data-duration="4.2"><span>A push is a force, measured in newtons</span></div>
+<div id="force-l2" class="clip line" data-hold data-start="4.8" data-duration="3.8"><span>1 newton = 1 kg &#215; 1 m/s&#178;</span></div>
+<div id="force-s2" class="clip src" data-hold data-start="4.8" data-duration="3.8"><span>OpenStax University Physics Vol. 1, 5.4</span></div>
+<div id="force-l3" class="clip line" data-hold data-start="8.8" data-duration="4.4"><span>100 N is about the weight of 10 kg</span></div>
+<div id="force-s3" class="clip src" data-hold data-start="8.8" data-duration="4.4"><span>Computed: 10 kg &#215; 9.80 m/s&#178; = 98 N, from w = mg (OpenStax 5.4)</span></div>
+<div id="force-l4" class="clip line" data-hold data-start="13.4" data-duration="4.0"><span>The push lands 0.25 m from the bolt</span></div>
+<div id="force-s4" class="clip src" data-hold data-start="13.4" data-duration="4.0"><span>milli means 10&#8315;&#179;, so 0.25 m = 250 mm (NIST SI prefixes)</span></div>
+<div id="force-eq" class="clip line" data-hold data-start="17.6" data-duration="4.4"><span>100 N &#215; 0.25 m = <b id="force-ans" class="hl">25 N&#183;m</b></span></div>
+<div id="force-s5" class="clip src" data-hold data-start="17.6" data-duration="4.4"><span>Moment = force &#215; distance (OpenStax 10.7, worked from it)</span></div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.fromTo("#force-l1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},0.4);
+tl.to("#force-l1 span",{opacity:0,duration:0.2,ease:"power1.in"},4.36);
+tl.fromTo("#force-l2 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},4.8);
+tl.to("#force-l2 span",{opacity:0,duration:0.2,ease:"power1.in"},8.36);
+tl.fromTo("#force-s2 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},4.8);
+tl.to("#force-s2 span",{opacity:0,duration:0.2,ease:"power1.in"},8.36);
+tl.fromTo("#force-l3 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},8.8);
+tl.to("#force-l3 span",{opacity:0,duration:0.2,ease:"power1.in"},12.96);
+tl.fromTo("#force-s3 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},8.8);
+tl.to("#force-s3 span",{opacity:0,duration:0.2,ease:"power1.in"},12.96);
+tl.fromTo("#force-l4 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},13.4);
+tl.to("#force-l4 span",{opacity:0,duration:0.2,ease:"power1.in"},17.16);
+tl.fromTo("#force-s4 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},13.4);
+tl.to("#force-s4 span",{opacity:0,duration:0.2,ease:"power1.in"},17.16);
+tl.fromTo("#force-eq span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.6,ease:"power3.out"},17.6);
+tl.fromTo("#force-ans",{scale:0.94},{scale:1,duration:0.4,ease:"back.out(1.4)"},18.3);
+tl.fromTo("#force-s5 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},17.6);
+tl.fromTo("#force-shaft",{attr:{"stroke-dashoffset":1}},{attr:{"stroke-dashoffset":0},duration:0.5,ease:"power2.out"},0.2);
+tl.fromTo("#force-head",{opacity:0},{opacity:1,duration:0.1},0.65);
+tl.fromTo("#force-flab",{opacity:0,x:-20},{opacity:1,x:0,duration:0.3,ease:"power3.out"},0.8);
+tl.fromTo("#force-wt",{opacity:0,y:-140},{opacity:1,y:0,duration:0.6,ease:"back.out(1.6)"},9.1);
+tl.to("#force-wt",{opacity:0,duration:0.25},13.0);
+tl.fromTo("#force-dim",{opacity:0},{opacity:1,duration:0.3},13.5);
+tl.fromTo("#force-dline",{attr:{x2:520}},{attr:{x2:1080},duration:0.6,ease:"power3.out"},13.5);
+tl.fromTo("#force-dlab",{opacity:0},{opacity:1,duration:0.2},14.0);
+window.__timelines["force"] = tl;
+</script>
+</template>

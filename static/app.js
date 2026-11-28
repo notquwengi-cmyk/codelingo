@@ -550,24 +550,64 @@
       // Units open in order, like the course path: done, the next one, then locked.
       const done = new Set(st.courses?.[t.key]?.done || []);
       const next = TRACK.findIndex((_, i) => !done.has(i));
+      // "I work in it": every unit is open, so learners can start where their gaps are.
+      const allOpen = st.field_level === "work";
       units = TRACK.map(([title, sub], i) => {
-        const state = done.has(i) ? "done" : i === next ? "open" : "locked";
+        const state = done.has(i) ? "done" : i === next || allOpen ? "open" : "locked";
         const num = state === "done" ? icon("check", 18) : i + 1;
         const side = state === "done" ? `<span class="t-small">Done</span>` : state === "open" ? `<span class="gd-chip">${t.units[i].length} cards</span>` : "";
         return `<li><button type="button" class="track-unit is-${state}" data-action="track-lesson" data-u="${i}" ${state === "locked" ? "disabled" : ""}
           aria-label="${esc(title)}${state === "done" ? ", done" : state === "locked" ? ", locked" : ""}"><span class="track-num">${num}</span>${text(title, sub)}${side}</button></li>`;
       }).join("");
-      note = `<p class="t-small">${next < 0 ? "All five units done. Practice them again any time, or" : `Built from the ${esc(kitOf(st.field).research)} research and marked where it has gaps. For ${esc(kitOf(st.field).tool)},`} open the ${n} kit lessons.</p>
+      const beg = kitOf(st.field).beginner, begDone = beg ? (st.courses?.[beg.key]?.done || []).length >= beg.titles.length : true;
+      const lead = st.field_level === "work" ? `<p class="t-small">Every unit is open, so start where your gaps are.</p>`
+        : st.field_level === "none" && !begDone && next === 0 ? `<p class="t-small">Do "Before you start" first if you can. Unit 1 assumes you know the basics.</p>` : "";
+      note = lead + `<p class="t-small">${next < 0 ? "All five units done. Practice them again any time, or" : `Built from the ${esc(kitOf(st.field).research)} research and marked where it has gaps. For ${esc(kitOf(st.field).tool)},`} open the ${n} kit lessons.</p>
         <div style="margin-top:var(--space-2)">${btn("Open the " + kitOf(st.field).name, "track-kit", { variant: "secondary", block: false })}</div>`;
     } else {
       units = TRACK.map(([title, sub], i) => `<li class="track-unit"><span class="track-num">${i + 1}</span>${text(title, sub)}<span class="gd-chip">Coming soon</span></li>`).join("");
       note = `<p class="t-small">These units are still to be written. They unlock as lessons for this role are added.</p>`;
     }
-    return `<section class="gd-card track"><div class="gd-card__body">
+    const card = `<section class="gd-card track"><div class="gd-card__body">
       <div class="goal-row"><div class="spacer"><p class="t-small">Role track · ${esc(c.name)}</p><p class="t-heading">${esc(st.role)}</p></div>
         <button class="link-btn" data-action="track">Change</button></div>
       <ol class="track-units">${units}</ol>
       ${note}
+    </div></section>`;
+    // New learners get "Before you start" open above the track; students get it folded above;
+    // people who work in the field get it folded below.
+    const b = t ? beginCard() : "";
+    return st.field_level === "work" ? card + b : b + card;
+  }
+
+  // "Before you start": the field's intro video and beginner units, for fields whose kit has them.
+  function beginCard() {
+    const st = A.st, beg = kitOf(st.field)?.beginner;
+    if (!beg) return "";
+    const done = new Set(st.courses?.[beg.key]?.done || []);
+    const allDone = done.size >= beg.titles.length;
+    const open = A.begOpen ?? (st.field_level === "none" && !allDone);
+    if (!open) {
+      return `<section class="gd-card begin"><div class="gd-card__body"><div class="goal-row">
+        <div class="spacer"><p class="t-small">Before you start${allDone ? " · Done" : ""}</p><p class="t-body">The basics from scratch: a ${esc(beg.length)} video and ${WORDS[beg.titles.length] || beg.titles.length} short lessons</p></div>
+        <button class="link-btn" data-action="begin-toggle">Show</button></div></div></section>`;
+    }
+    const next = beg.titles.findIndex((_, i) => !done.has(i));
+    const units = beg.titles.map(([title, sub], i) => {
+      const state = done.has(i) ? "done" : i === next ? "open" : "locked";
+      const num = state === "done" ? icon("check", 18) : i + 1;
+      return `<li><button type="button" class="track-unit is-${state}" data-action="begin-lesson" data-u="${i}" ${state === "locked" ? "disabled" : ""}
+        aria-label="${esc(title)}${state === "done" ? ", done" : state === "locked" ? ", locked" : ""}"><span class="track-num">${num}</span><span class="track-text"><span class="t-body">${esc(title)}</span><span class="t-small">${esc(sub)}</span></span>${state === "done" ? `<span class="t-small">Done</span>` : ""}</button></li>`;
+    }).join("");
+    const intro = st.field_level === "none" ? "New to this? Watch the video, then take these lessons. They explain the basics from scratch, and they cost no hearts."
+      : "A refresher on the basics, if you want one. These lessons cost no hearts.";
+    return `<section class="gd-card begin track"><div class="gd-card__body">
+      <div class="goal-row"><div class="spacer"><p class="t-small">Before you start</p><p class="t-heading">The basics</p></div>
+        <button class="link-btn" data-action="begin-toggle">Hide</button></div>
+      <p class="t-small">${intro}</p>
+      <video class="begin-video" src="${beg.video}" poster="${beg.poster}" controls preload="metadata" playsinline aria-label="Intro video, ${esc(beg.length)}, no sound"></video>
+      <p class="t-small">The video has no sound. Each number on screen names its source.</p>
+      <ol class="track-units">${units}</ol>
     </div></section>`;
   }
 
@@ -654,6 +694,13 @@
   function startPrimer() {
     if (!window.Learn || !A.course) return startLesson(0);
     startSession("lesson", Learn.primer(A.course.lang, { hintCost: A.st.hint_cost, maxHearts: MAX_HEARTS }), 0, { key: "primer", title: "Start here", free: true });
+  }
+  // A "Before you start" unit. Free, like the primer; progress is kept under the kit's beginner key.
+  function startBegin(u) {
+    const beg = kitOf(A.st.field)?.beginner;
+    const units = beg?.units();
+    if (!units?.[u]) return;
+    startSession("lesson", units[u], u, { key: beg.key, title: beg.titles[u][0], free: true });
   }
   // A unit of the role track. Its progress is kept under its own key, apart from the language course.
   function startTrack(u) {
@@ -1221,6 +1268,8 @@
         A.dir = "back"; return go("path");
       case "track-kit": return openEngine(A.st.field, A.st.role);
       case "track-lesson": return startTrack(Number(el.dataset.u));
+      case "begin-lesson": return startBegin(Number(el.dataset.u));
+      case "begin-toggle": { const v = document.querySelector(".begin-video"); if (v) v.pause(); A.begOpen = !document.querySelector(".begin.track"); return render(); }
       case "ob-lang": A.ob.lang = el.dataset.id; A.err = ""; sfx.select(); render(); return popSelected();
       case "ob-set": A.ob[el.dataset.k] = el.dataset.k === "goal" ? Number(el.dataset.v) : el.dataset.v; sfx.select(); render(); return popSelected();
       case "ob-finish":

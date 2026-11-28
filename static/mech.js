@@ -557,6 +557,11 @@
   const rel = (a, p = 0.005) => +Math.max(Math.abs(a) * p, 1e-4).toPrecision(2);
   const W = "Worked from the formula.";
   const GEN = {
+    tomm() { const m = pick([0.05, 0.12, 0.25, 0.4, 0.75, 1.2, 2.5]), a = m * 1000; return { q: `How many millimetres is ${m} m?`, ans: +a.toFixed(3), tol: 0.01, why: `milli = 10⁻³, so 1 m = 1000 mm and ${m} m = ${fx(a)} mm.` }; },
+    tonewton() { const k = pick([0.5, 1.5, 2, 3, 4.5, 12]), a = k * 1000; return { q: `How many newtons is ${k} kN?`, ans: +a.toFixed(3), tol: 0.01, why: `kilo = 10³, so ${k} kN = ${fx(a)} N.` }; },
+    weight() { const m = pick([2.0, 5.0, 8.0, 12, 20, 25]), a = m * 9.8; return { q: `What does a ${m} kg toolbox weigh, in newtons? (g = 9.80 m/s²)`, ans: +a.toFixed(2), tol: 0.05, why: `w = m × g = ${m} × 9.80 = ${fx(a, 2)} N.` }; },
+    fma() { const m = pick([10, 20, 40, 60, 150]), ac = pick([0.5, 1.5, 2, 3]), a = m * ac; return { q: `A net force accelerates a ${m} kg cart at ${ac} m/s². What is the force, in N?`, ans: +a.toFixed(2), tol: 0.01, why: `F = m × a = ${m} × ${ac} = ${fx(a, 2)} N.` }; },
+    wrenchf() { const d = pick([0.2, 0.25, 0.3, 0.4, 0.5]), f = pick([40, 60, 80, 100, 120]), t = +(f * d).toFixed(2); return { q: `A bolt needs ${t} N·m. Your wrench is ${d} m long. How much force at right angles, in N?`, ans: f, tol: 0.01, why: `Force = moment / distance = ${t} / ${d} = ${f} N.` }; },
     gauge() { const g = pick([2, 4, 5, 6, 7, 8, 10]), a = g + 1.013; return { q: `A gauge reads ${g} bar. What is the absolute pressure in bar? (Atmosphere = 1.013 bar.)`, ans: +a.toFixed(3), tol: 0.002, why: `${g} + 1.013 = ${fx(a)} bar absolute.` }; },
     kelvin() { const k = pick([250, 300, 320, 350, 373.15, 400, 500]), a = k - 273.15; return { q: `What is ${k} K in °C?`, ans: +a.toFixed(2), tol: 0.01, why: `${k} − 273.15 = ${fx(a, 2)} °C.` }; },
     vernier() { const m = pick([8, 12, 17, 23, 31, 46]), l = pick([3, 7, 11, 18, 24, 36]), a = m + l * 0.02; return { q: `Vernier caliper, 0.02 mm resolution. The main scale reads ${m} mm and line ${l} lines up. Reading in mm?`, ans: +a.toFixed(2), tol: 0.001, why: `${m} + ${l} × 0.02 = ${fx(a, 2)} mm.` }; },
@@ -805,6 +810,83 @@
     return null;
   }
 
+  // ---------- before you start ----------
+  // For learners who picked "I'm new to it": five short units that explain the basics from
+  // scratch, plus the intro video. Every fact is from a source the core units already use.
+  const OSHA_LOTO = `${SRC.osha} 29 CFR 1910.147`;
+  const BEGIN = [
+    { title: "What mechanical engineers do", sub: "The job, in O*NET's words", facts: [
+      ["Mechanical engineers plan and design tools, engines, machines and other mechanical equipment. They also oversee how it is installed, run, maintained and repaired, including central heating, gas, water and steam systems.", `${SRC.onet} 17-2141.00`],
+      ["Typical tasks: reading blueprints, drawings and schematics; researching, designing, testing and maintaining mechanical products; choosing parts that meet design, performance and environmental rules; working through problems with other engineers.", `${SRC.onet} 17-2141.00`],
+      ["Every role in this course builds on the same ideas: units, forces, turning effects and safety. These five units teach them from scratch. The role track comes after.", SRC.rep],
+    ], qs: [
+      { k: "mc", q: "Which of these is a typical mechanical engineer task, according to O*NET?", a: ["Reading blueprints, drawings and schematics", "Diagnosing patients", "Drafting legal contracts", "Auditing tax returns"], why: "O*NET lists reading blueprints, drawings and schematics first." },
+      { k: "mc", q: "Which systems does O*NET name for mechanical engineers to oversee?", a: ["Central heating, gas, water and steam systems", "Phone networks", "Payroll systems", "Road traffic lights"], why: "O*NET 17-2141.00 names centralised heat, gas, water and steam systems." },
+      { k: "mc", q: "Besides designing machines, what else does O*NET say mechanical engineers oversee?", a: ["Installing, running, maintaining and repairing them", "Selling them in shops", "Advertising them", "Shipping them overseas"], why: "The O*NET summary covers installation, operation, maintenance and repair." },
+    ] },
+    { title: "Numbers and units", sub: "Prefixes, millimetres and pascals", facts: [
+      ["A measurement is a number with a unit. Engineers use SI units: force in newtons (N), length in metres (m), mass in kilograms (kg) and pressure in pascals (Pa).", `${SRC.os1} 12.3`],
+      ["Prefixes scale a unit by powers of ten: giga (G) 10⁹, mega (M) 10⁶, kilo (k) 10³, centi (c) 10⁻², milli (m) 10⁻³, micro (μ) 10⁻⁶.", `${SRC.nist} SI prefixes`],
+      ["Case matters: m is milli, M is mega. The small prefixes use lower-case symbols; of the big ones, only kilo (k) does.", `${SRC.nist} SI prefixes`],
+      ["So 0.25 m = 250 mm and 3 kN = 3000 N.", "Worked from the NIST prefixes"],
+      ["Pressure is force on an area. 1 Pa is 1 N on 1 m². 1 MPa is 1 N/mm², which suits drawings in millimetres.", `${SRC.os1} 12.3`],
+    ], qs: [
+      { k: "num", g: "tomm", q: "How many millimetres is 0.25 m?", ans: 250, tol: 0.01, unit: "mm", why: "milli = 10⁻³, so 1 m = 1000 mm and 0.25 m = 250 mm." },
+      { k: "num", g: "tonewton", q: "How many newtons is 3 kN?", ans: 3000, tol: 0.01, unit: "N", why: "kilo = 10³, so 3 kN = 3000 N." },
+      { k: "mc", q: "What does the M in MPa stand for?", a: ["Mega, 10⁶", "Milli, 10⁻³", "Micro, 10⁻⁶", "Metre"], why: "Upper-case M is mega. Lower-case m is milli." },
+      { k: "mc", q: "Which symbol means milli?", a: ["m", "M", "μ", "k"], why: "m is milli (10⁻³). M is mega, μ is micro, k is kilo." },
+      { k: "mc", q: "1 MPa is the same as…", a: ["1 N/mm²", "1 N/m²", "1 kN/m²", "1 N/cm²"], why: "1 MPa = 10⁶ N/m², and 1 m² = 10⁶ mm², so it is 1 N/mm²." },
+    ] },
+    { title: "Force, mass and weight", sub: "Newtons, F = ma and w = mg", facts: [
+      ["A force is a push or a pull. A net force makes a mass accelerate: F = m × a. The acceleration points the same way as the net force.", `${SRC.os1} 5.3`],
+      ["One newton is the force that gives 1 kg an acceleration of 1 m/s²: 1 N = 1 kg·m/s².", `${SRC.os1} 5.4`],
+      ["Mass (kg) and weight (N) are different things. Weight is the force of gravity on a mass: w = m × g.", `${SRC.os1} 5.4`],
+      ["With g = 9.80 m/s², 1.00 kg weighs 9.80 N and 5.0 kg weighs 49 N. The standard value of g is 9.80665 m/s²; examples round it.", `${SRC.os1} 5.4; ${SRC.nist}`],
+      ["On the Moon, g is about 1.62 m/s², so 1.0 kg weighs about 1.6 N there. Its mass is still 1.0 kg.", `${SRC.os1} 5.4`],
+    ], qs: [
+      { k: "num", g: "weight", q: "What does a 5.0 kg toolbox weigh, in newtons? (g = 9.80 m/s²)", ans: 49, tol: 0.05, unit: "N", why: "w = m × g = 5.0 × 9.80 = 49 N." },
+      { k: "num", g: "fma", q: "A net force accelerates a 20 kg cart at 2 m/s². What is the force, in N?", ans: 40, tol: 0.01, unit: "N", why: "F = m × a = 20 × 2 = 40 N." },
+      { k: "mc", q: "You take a 1.0 kg part to the Moon. What changes?", a: ["Its weight, not its mass", "Its mass, not its weight", "Both its mass and its weight", "Neither"], why: "Mass stays 1.0 kg. Weight drops because g on the Moon is smaller." },
+      { k: "mc", q: "What unit is weight measured in?", a: ["Newtons (N)", "Kilograms (kg)", "Metres (m)", "Pascals (Pa)"], why: "Weight is a force, so it is in newtons." },
+    ] },
+    { title: "Turning and balance", sub: "Moments, and why long wrenches help", facts: [
+      ["A moment (or torque) is force × the perpendicular distance to the pivot. 100 N on a 0.25 m wrench gives 25 N·m.", `${SRC.os1} 10.7 (example worked from it)`],
+      ["A longer handle needs less force for the same moment: 50 N on a 0.50 m wrench also gives 25 N·m.", "Worked from moment = force × distance"],
+      ["Push at an angle and only the part at right angles counts. At 30° to the handle, half the force counts.", `${SRC.os1} 10.7 (example worked from it)`],
+      ["A part that isn't moving is in equilibrium: all the forces add to zero (ΣF = 0) and all the turning effects add to zero (ΣM = 0).", `${SRC.os1} 12.2`],
+    ], qs: [
+      { k: "num", g: "wrench", q: "You push 100 N at right angles on a wrench, 0.25 m from the bolt. Torque in N·m?", ans: 25, tol: 0.01, unit: "N·m", why: "100 × 0.25 = 25 N·m. Worked from moment = force × distance." },
+      { k: "num", g: "wrenchf", q: "A bolt needs 30 N·m. Your wrench is 0.3 m long. How much force at right angles, in N?", ans: 100, tol: 0.01, unit: "N", why: "Force = moment / distance = 30 / 0.3 = 100 N." },
+      { k: "mc", q: "You swap to a wrench twice as long. For the same torque, the push you need…", a: ["Halves", "Doubles", "Stays the same", "Quadruples"], why: "Torque = force × distance, so twice the distance needs half the force." },
+      { k: "mc", q: "A bracket is bolted to a wall and doesn't move. Which must be true?", a: ["The forces and the moments on it both add to zero", "Only the forces add to zero", "Only the moments add to zero", "The weight is zero"], why: "Equilibrium needs ΣF = 0 and ΣM = 0." },
+    ] },
+    { title: "Safety from day one", sub: "Hierarchy of controls and lockout", facts: [
+      ["NIOSH's hierarchy of controls, most effective first: elimination, substitution, engineering controls, administrative controls, PPE. The top levels work without people having to remember anything.", "CDC/NIOSH"],
+      ["Before working on a machine, lock out its energy. OSHA's six steps: prepare, shut down, isolate, apply lockout devices, relieve stored energy, verify.", OSHA_LOTO],
+      ["Push buttons and selector switches are not energy-isolating devices: a stop button is not a lock. A tag is a warning only.", OSHA_LOTO],
+    ], qs: [
+      { k: "mc", q: "Which control does NIOSH rank as the most effective?", a: ["Elimination", "PPE", "Administrative controls", "Training posters"], why: "Elimination comes first, PPE last." },
+      { k: "mc", q: "In OSHA lockout/tagout, what comes right after applying the lockout devices?", a: ["Relieve or restrain stored energy", "Verify isolation", "Prepare for shutdown", "Remove the tags"], why: "Apply devices, relieve stored energy, then verify." },
+      { k: "mc", q: "Which lockout step comes last?", a: ["Verify the isolation", "Prepare for shutdown", "Shut the machine down", "Apply lockout devices"], why: "The six steps end with verify: try to start it and check nothing moves." },
+      { k: "mc", q: "Is a machine's stop button an energy-isolating device?", a: ["No, push buttons aren't", "Yes, once it is pressed", "Yes, if it is red", "Only on small machines"], why: "OSHA 1910.147 says push buttons and selector switches are not energy-isolating devices." },
+      { k: "mc", q: "A lockout tag says DO NOT OPERATE. What is it legally?", a: ["A warning only", "An energy-isolating device", "A lock", "A permit"], why: "Tags are warnings; they don't isolate energy." },
+    ] },
+  ];
+  const BEGIN_KEY = "begin:mech";
+  function beginnerUnits() {
+    return BEGIN.map((u, k) => {
+      let n = 0;
+      const id = () => `${BEGIN_KEY}:${k}:${n++}`;
+      const out = [];
+      for (let i = 0; i < u.facts.length; i += 2) {
+        out.push({ id: id(), kind: "learn", prompt: u.title, points: u.facts.slice(i, i + 2).map(([t, s]) => ({ t, s })), explain: "" });
+      }
+      const qs = [];
+      for (const q of u.qs) { const e = convert(q, id); if (e) qs.push(e); }
+      return out.concat(shuffle(qs));
+    });
+  }
+
   // ---------- calculators ----------
   // Each works one sourced formula. Ideal values: no friction or losses unless the formula
   // has them.
@@ -1000,6 +1082,9 @@
     mount,
     unitsFor,
     trackUnits,
-    _test: { CODE, CODE_BR, unitsFor, trackUnits, ROLES, CORE, BR, GEN, CALC, fresh },
+    // "Before you start" for new learners: the intro video and five units from scratch.
+    beginner: { key: BEGIN_KEY, video: "/videos/mech-intro.mp4", poster: "/videos/mech-intro.jpg", length: "1 min 9 s",
+      titles: BEGIN.map((u) => [u.title, u.sub]), units: beginnerUnits },
+    _test: { CODE, CODE_BR, unitsFor, trackUnits, ROLES, CORE, BR, GEN, CALC, fresh, BEGIN, beginnerUnits },
   };
 })();

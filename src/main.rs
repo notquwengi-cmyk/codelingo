@@ -36,6 +36,8 @@ mod packs;
 /// Fields whose engine kit has role tracks (see trackUnits in cnc.js, mech.js and software.js).
 const KIT_FIELDS: [&str; 3] = ["cnc", "mech", "software"];
 const CATALOG: &str = include_str!("../static/catalog.json");
+const MECH_VIDEO: &[u8] = include_bytes!("../static/videos/mech-intro.mp4");
+const MECH_POSTER: &[u8] = include_bytes!("../static/videos/mech-intro.jpg");
 const THREE_MODULE: &str = include_str!("../static/vendor/three.module.js");
 const THREE_CORE: &str = include_str!("../static/vendor/three.core.js");
 const THREE_LICENSE: &str = include_str!("../static/vendor/THREE-LICENSE.txt");
@@ -668,6 +670,31 @@ fn reply(req: Request, status: u16, ctype: &str, body: String) {
     let _ = req.respond(Response::from_string(body).with_status_code(status).with_header(h).with_header(nc));
 }
 
+// Binary files. Honours a single "Range: bytes=a-b" so the video player can seek.
+fn reply_bytes(req: Request, ctype: &str, data: &'static [u8]) {
+    let range = req.headers().iter().find(|h| h.field.equiv("Range")).map(|h| h.value.as_str().to_string());
+    let ct = Header::from_bytes("Content-Type", ctype).unwrap();
+    let ar = Header::from_bytes("Accept-Ranges", "bytes").unwrap();
+    let len = data.len();
+    if let Some((a, b)) = range.as_deref().and_then(|r| r.strip_prefix("bytes=")).and_then(|r| r.split(',').next()).and_then(|r| r.split_once('-')) {
+        let (start, end) = match (a.trim().parse::<usize>().ok(), b.trim().parse::<usize>().ok()) {
+            (Some(s), Some(e)) => (s, e.min(len.saturating_sub(1))),
+            (Some(s), None) => (s, len.saturating_sub(1)),
+            (None, Some(n)) => (len.saturating_sub(n), len.saturating_sub(1)),
+            _ => (1, 0),
+        };
+        if start <= end && end < len {
+            let cr = Header::from_bytes("Content-Range", format!("bytes {start}-{end}/{len}")).unwrap();
+            let _ = req.respond(Response::from_data(&data[start..=end]).with_status_code(206).with_header(ct).with_header(ar).with_header(cr));
+        } else {
+            let cr = Header::from_bytes("Content-Range", format!("bytes */{len}")).unwrap();
+            let _ = req.respond(Response::from_data(Vec::new()).with_status_code(416).with_header(cr));
+        }
+        return;
+    }
+    let _ = req.respond(Response::from_data(data).with_header(ct).with_header(ar));
+}
+
 fn json_reply(req: Request, v: Value) {
     reply(req, 200, "application/json", v.to_string());
 }
@@ -735,6 +762,8 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
         (Method::Get, "/software.js") => reply(req, 200, "text/javascript; charset=utf-8", SOFTWARE_JS.into()),
         (Method::Get, "/learn.js") => reply(req, 200, "text/javascript; charset=utf-8", LEARN_JS.into()),
         (Method::Get, "/i18n.js") => reply(req, 200, "text/javascript; charset=utf-8", I18N_JS.into()),
+        (Method::Get, "/videos/mech-intro.mp4") => reply_bytes(req, "video/mp4", MECH_VIDEO),
+        (Method::Get, "/videos/mech-intro.jpg") => reply_bytes(req, "image/jpeg", MECH_POSTER),
         (Method::Get, "/catalog.json") => reply(req, 200, "application/json", CATALOG.into()),
         (Method::Get, "/vendor/three.module.js") => reply(req, 200, "text/javascript; charset=utf-8", THREE_MODULE.into()),
         (Method::Get, "/vendor/three.core.js") => reply(req, 200, "text/javascript; charset=utf-8", THREE_CORE.into()),
