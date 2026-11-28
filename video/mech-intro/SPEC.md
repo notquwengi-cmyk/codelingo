@@ -1,6 +1,6 @@
 GOAL:    a complete beginner can say what a force, a newton, a moment and lockout are, and why a long wrench is easier.
 OUTPUT:  HyperFrames, 1920 x 1080, 30 fps; shipped in the app as a 1280 x 720 H.264 file.
-TIME:    69 s x 30 = 2070 frames. Silent (no music source on this machine).
+TIME:    69 s x 30 = 2070 frames. Sound effects on visible actions; no voice or music.
 LOOK:    the Codelingo (Gumdrop) paper: ground #f4efe4 flat, ink #2e2a24, muted ink #645b4e, construction lines #8f8068.
          Forces only in cherry #c22a3a. The answer number only on a sun #ffd75a highlight. Status light clover #44a61c.
          Nunito 800: lines 72 px, labels 44-56 px, sources 30 px in muted ink. Left-aligned at x = 140.

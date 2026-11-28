@@ -615,9 +615,9 @@
   function videoBlock(base, length, text, note) {
     const steps = (text || []).map(([k, t]) => k === "code" ? `<pre class="begin-code">${esc(t)}</pre>`
       : k === "src" ? `<p class="t-small begin-src">${esc(t)}</p>` : `<p class="t-body">${esc(t)}</p>`).join("");
-    return `<video class="begin-video" poster="/videos/${base}.jpg" controls preload="metadata" playsinline aria-label="Intro video, ${esc(length)}, no sound">
+    return `<video class="begin-video" poster="/videos/${base}.jpg" controls preload="metadata" playsinline aria-label="Intro video, ${esc(length)}, sound effects, no voice">
         <source src="/videos/${base}.webm" type="video/webm"><source src="/videos/${base}.mp4" type="video/mp4"></video>
-      <p class="t-small">The video has no sound. ${esc(note)}</p>
+      <p class="t-small">Sound effects only, no voice: every word is on screen. ${esc(note)}</p>
       ${steps ? `<details class="begin-text"><summary class="link-btn">Read it instead</summary>${steps}</details>` : ""}`;
   }
 

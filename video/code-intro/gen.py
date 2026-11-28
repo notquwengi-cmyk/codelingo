@@ -12,6 +12,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 INK, MUT, LN, PAP, P2, P3, RED, SUN, GRN, SKY = '#2e2a24', '#645b4e', '#8f8068', '#f4efe4', '#fffaf0', '#e6ddca', '#c22a3a', '#ffd75a', '#2b8411', '#0e4677'
 E = html.escape
 
+# Bundled Pixabay sound effects (media-use skill), measured with `hyperframes audio`:
+# file length, peak time and the leading silence to trim, in seconds.
+FX = {'click': (0.366, 0.073, 0), 'key-press': (0.4, 0.076, 0), 'pop': (0.72, 0.12, 0),
+      'error': (1.62, 0.745, 0.58), 'typing': (1.5, 0.457, 0.43)}
+
 CSS = f'''
 #root{{position:absolute;inset:0;background:{PAP};font-family:Nunito;color:{INK};overflow:hidden}}
 .line{{position:absolute;left:140px;top:104px;width:1640px;font:800 72px/1.12 Nunito;color:{INK}}}
@@ -48,7 +53,11 @@ def hilite(text, cm):
 
 class Scene:
     def __init__(s, sid, dur):
-        s.id, s.dur, s.html, s.js = sid, dur, [], []
+        s.id, s.dur, s.html, s.js, s.sfx = sid, dur, [], [], []
+
+    def fx(s, name, t, vol=0.35, dur=None):
+        """A sound effect from assets/sfx/, at scene time t. Played from the root composition."""
+        s.sfx.append((name, t, vol, dur))
 
     def line(s, name, text, t, d, cls='line', out=True):
         i = f'{s.id}-{name}'
@@ -120,8 +129,8 @@ def build(L, D):
     s.html.append(card('hook', [(t, f'c{k}', '') for k, t in enumerate(hello)]))
     s.html.append(outp('hook', [('o1', L['hello_out'], '')]))
     s.line('l1', f'This is a whole {E(name)} program', 0.15, 3.5)
-    s.tw(hl('hook', body0, 1.0))
-    s.tw(typed('#hook-o1', 1.5))
+    s.tw(hl('hook', body0, 1.0)); s.fx('click', 1.0, 0.7)
+    s.tw(typed('#hook-o1', 1.5)); s.fx('typing', 1.5, 1.2, 0.6)
     s.line('l2', E(L['for']), 3.8, 5.2)
     s.line('s2', E(L['for_src']), 3.8, 5.2, cls='src')
     scenes.append(s)
@@ -135,8 +144,8 @@ def build(L, D):
     for k in range(body0 + 2, len(two)):
         s.tw(f'tl.fromTo("#order-c{k}",{{y:{-lh}}},{{y:0,duration:0.35,ease:"power3.out"}},0.2);')
     s.line('l1', 'It runs from the top line down, in order', 0.3, 7.2, out=False)
-    s.tw(hl('order', body0, 1.4)); s.tw(typed('#order-o1', 1.7, 0.3))
-    s.tw(hl('order', body0 + 1, 2.6)); s.tw(typed('#order-o2', 2.9, 0.4))
+    s.tw(hl('order', body0, 1.4)); s.tw(typed('#order-o1', 1.7, 0.3)); s.fx('click', 1.4, 0.7); s.fx('key-press', 1.7, 1.5)
+    s.tw(hl('order', body0 + 1, 2.6)); s.tw(typed('#order-o2', 2.9, 0.4)); s.fx('click', 2.6, 0.6); s.fx('key-press', 2.9, 1.5)
     scenes.append(s)
 
     # ---------- exact ----------
@@ -156,10 +165,12 @@ def build(L, D):
     s.line('l1', 'Remove one quote, and it won&#8217;t run', 0.3, 4.0)
     s.tw(hides(f'#exact-c{body0 + 1}', 0.9)); s.tw(shows('#exact-bad', 0.9))
     s.tw(shows('#exact-sq', 1.3)); s.tw(hides('#exact-o1', 1.5)); s.tw(shows('#exact-err', 1.6))
+    s.fx('key-press', 0.9, 1.6); s.fx('error', 1.6, 3.5)
     s.line('l2', 'The error usually says which line to fix', 4.5, 4.0)
     s.line('s2', 'Every tool words its errors in its own way', 4.5, 4.0, cls='src')
     s.tw(hides('#exact-bad', 8.7)); s.tw(shows(f'#exact-c{body0 + 1}', 8.7)); s.tw(hides('#exact-sq', 8.7))
     s.tw(hides('#exact-err', 9.0)); s.tw(shows('#exact-o1', 9.1))
+    s.fx('key-press', 8.7, 1.6); s.fx('typing', 9.1, 1.2, 0.5)
     s.line('l3', 'Put it back, and it runs again', 8.7, 2.3, out=False)
     scenes.append(s)
 
@@ -195,6 +206,8 @@ def build(L, D):
     s.tw(f'tl.fromTo("#runs-a0",{{scaleX:0}},{{scaleX:1,transformOrigin:"0% 50%",duration:0.35,ease:"power2.out"}},0.9);')
     s.tw(f'tl.fromTo("#runs-a1",{{scaleX:0}},{{scaleX:1,transformOrigin:"0% 50%",duration:0.35,ease:"power2.out"}},2.0);')
     s.tw(shows('#runs-lab', 2.6))
+    for k, (n, v) in enumerate([('pop', 0.6), ('click', 0.7), ('pop', 0.55)]):
+        s.fx(n, 0.3 + k * 1.1, v)
     s.line('l1', E(L['runs']), 0.3, 9.7, out=False)
     s.line('s1', E(L['runs_src']), 0.3, 9.7, cls='src', out=False)
     scenes.append(s)
@@ -206,7 +219,7 @@ def build(L, D):
     s.html.append(outp('comment', [('o1', 'Hi\nBye', '')]))
     s.tw(f'tl.fromTo("#comment-card",{{opacity:0,y:30}},{{opacity:1,y:0,duration:0.4,ease:"power3.out"}},0);')
     s.tw(f'tl.fromTo("#comment-out",{{opacity:0}},{{opacity:1,duration:0.4}},0.1);')
-    s.tw(typed(f'#comment-c{body0}', 0.8, 0.7))
+    s.tw(typed(f'#comment-c{body0}', 0.8, 0.7)); s.fx('typing', 0.8, 1.2, 0.75)
     s.line('l1', f'Lines after {E(cm)} are notes for people', 0.3, 4.0)
     s.line('l2', 'The computer skips them', 4.5, 4.0, out=False)
     s.line('s1', E(L['comment_src']), 0.3, 8.2, cls='src', out=False)
@@ -223,8 +236,17 @@ def build(L, D):
 
     t = 0
     hosts = []
+    audio = []
     for k, sc in enumerate(scenes):
         sc.write(D)
+        for j, (n, at, vol, dur) in enumerate(sc.sfx):
+            n = 'click' if n == 'click-soft' else n
+            flen, peak, trim = FX[n]
+            # the peak lands one frame after the picture it belongs to
+            start = max(0, t + at + 1 / 30 - (peak - trim))
+            d = dur or round(flen - trim, 3)
+            fade = ' data-fade-out="0.12"' if dur else ''
+            audio.append(f'<audio id="fx-{sc.id}-{j}" class="clip" src="assets/sfx/{n}.mp3" data-start="{round(start, 3)}" data-duration="{d}" data-media-start="{trim}"{fade} data-volume="{vol}" data-track-index="{20 + len(audio)}"></audio>')
         hosts.append(f'<div id="{sc.id}" data-composition-id="{sc.id}" data-composition-src="compositions/{sc.id}.html" data-start="{round(t, 2)}" data-duration="{sc.dur}" data-track-index="{k}" data-track-kind="graphics" data-width="1920" data-height="1080"></div>')
         t += sc.dur
     open(f'{D}/index.html', 'w', encoding='utf-8').write(f'''<!doctype html>
@@ -242,6 +264,7 @@ html,body{{margin:0;width:1920px;height:1080px;overflow:hidden;background:{PAP}}
 <body>
 <div id="root" data-composition-id="main" data-start="0" data-duration="{round(t, 2)}" data-width="1920" data-height="1080">
 {chr(10).join(hosts)}
+{chr(10).join(audio)}
 </div>
 <script>
 const tl = gsap.timeline({{ paused: true }});

@@ -8,7 +8,7 @@ A drawn wrench on a bolt asks why a long wrench is easier. The same drawing gain
 - First two seconds: the wrench already on paper; a red arrow pushes the handle and the bolt turns; "Why is a long wrench easier to turn?" wipes in.
 - Beats: hook question, what mechanical engineers do, force, newton, weight, distance, moment, longer wrench answers the hook, lockout, one line.
 - Look: Codelingo paper (#f4efe4), ink line drawing, forces in cherry, the answer on a sun highlight, Nunito 800.
-- Sound: silent. No music source on this machine; see REVIEW.md.
+- Sound: effects on visible actions only, no voice or music; see REVIEW.md.
 
 ## B. First shift
 Device: a moment in someone's day. Form: object-to-object chain.

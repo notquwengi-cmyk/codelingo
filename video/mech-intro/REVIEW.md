@@ -2,19 +2,29 @@
 
 ## Creative calls
 - Built storyline A, "The wrench": one ink drawing on Codelingo paper that rebuilds itself. B (first shift) and C (dive into a bike) are in STORYLINES.md.
-- No narration and no music: there is no music source on this machine. Large lines carry the words, and every number has its source on screen.
+- Sound effects, no narration or music. Large lines carry the words, and every number has its source on screen.
+  14 sounds, each on a visible action: whooshes as arrows, the dimension line and the handle move; clicks as the
+  wrench stops, the light goes off, the lever reaches OFF and the padlock lands; a low thud for the 10 kg weight;
+  pops on the two answers; a dull key press on the start button that starts nothing.
 - 69 s, 1920 x 1080 at 30 fps; the app ships 1280 x 720 copies in `static/videos/`: WebM (VP9) for every platform and H.264 MP4 as the fallback.
 
 ## Measured
 - `hyperframes check`: no errors. Warnings kept on purpose:
-  - `film_silent`: silent by choice (see above). The app labels the video "no sound".
   - `timeline_track_too_dense`: 4 to 9 timed elements per scene, kept so each scene stays one file.
   - Reading holds over 3 s carry `data-hold`.
+- Sound: both shipped files measured with `hyperframes audio`. Clicks, thud, pops and the key press have onsets at
+  1.5, 3.8, 21.5, 30.3, 36.5, 52.7, 54.7, 55.8 and 58.6 s. The five whooshes have soft attacks the onset finder
+  skips, so their windows were checked with ffmpeg: about -8 dB each, against -91 dB in a quiet stretch.
+  True peak -1.5 dBTP, no clipping.
 - Snapshots looked at: 0.5, 2, 6, 17, 22, 30, 32.5, 36, 39, 49, 55, 59, 60, 62, 66 and 68.75 s.
 - Fixed after the first look: the shrunken wrench covered the RUN light; the gauge needle overshot zero; tag text was under the 28 px floor.
 
 ## Not checked
-- Nothing was heard (there is no sound). Not watched on a phone.
+- The sound was measured, not heard. Not watched on a phone.
+
+## Sound sources
+- whoosh-short, click, key-press, pop and impact-bass-1 from the media-use skill's bundled Pixabay set
+  (Pixabay Content License; not shared on their own, so `assets/sfx/*.mp3` is gitignored).
 
 ## Weakest shot
 - 4.6 to 8.6 s: the O*NET line plays over a still wrench. With more time, the drawing would show one of the O*NET tasks (a blueprint) there.
