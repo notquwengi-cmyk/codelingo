@@ -984,11 +984,13 @@
         ${ask(e.prompt)}${codeBlock}${e.claim ? `<p class="claim t-body"><span class="t-small">Answer given</span>${inlineCode(e.claim)}</p>` : ""}<div class="options" role="group" aria-label="Answers">${opts}</div>
         ${fifty ? `<div class="editor-foot">${fifty}</div>` : ""}`;
     } else if (e.kind === "parsons") {
-      const placed = L.placed.map((p, k) => tile(k + 1, e.bank[p].t, { action: "unplace", data: `data-k="${k}" ${locked ? "disabled" : ""}`, mono: true,
+      // order: true is a list of steps in words (lockout, hierarchy of controls), not code.
+      const mono = !e.order;
+      const placed = L.placed.map((p, k) => tile(k + 1, e.bank[p].t, { action: "unplace", data: `data-k="${k}" ${locked ? "disabled" : ""}`, mono,
         state: locked ? (e.bank[p].t === e.lines[k] ? "correct" : "incorrect") : "" })).join("");
-      const bank = e.bank.map((b, i) => L.placed.includes(i) ? "" : tile("+", b.t, { action: "place", data: `data-i="${i}" ${locked ? "disabled" : ""}`, mono: true })).join("");
+      const bank = e.bank.map((b, i) => L.placed.includes(i) ? "" : tile("+", b.t, { action: "place", data: `data-i="${i}" ${locked ? "disabled" : ""}`, mono })).join("");
       body = `${ask(e.prompt)}
-        <div class="zone" data-empty="Tap lines below in the right order">${placed}</div>
+        <div class="zone" data-empty="${e.order ? "Tap the steps below in order" : "Tap lines below in the right order"}">${placed}</div>
         <div class="bank">${bank}</div>`;
     } else if (e.kind === "type") {
       // Recall instead of recognition: no options to pick from, the learner produces the output.
@@ -1028,12 +1030,12 @@
       const noteHtml = note ? `<span class="fb-note">${say(note)}</span>` : "";
       const yours = e.kind === "write" && !ok ? `<span class="fb-label">Yours</span><pre class="fb-code mono">${markMiss(L.text, miss)}</pre>` : "";
       const msg = ok ? noteHtml + say(e.explain)
-        : `${noteHtml}${yours}<span class="fb-label">${label}</span><pre class="fb-code mono">${esc(right)}</pre>${say(e.explain)}`;
+        : `${noteHtml}${yours}<span class="fb-label">${label}</span>${e.order ? `<ol class="fb-code fb-steps">${e.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ol>` : `<pre class="fb-code mono">${esc(right)}</pre>`}${say(e.explain)}`;
       // Titles say what happened, not how great you are. Same answer, same words.
       const title = ok
-        ? (repeat ? "Got it this time." : e.kind === "parsons" ? "Runs in that order." : "Right.")
+        ? (repeat ? "Got it this time." : e.kind === "parsons" ? (e.order ? "That's the order." : "Runs in that order.") : "Right.")
         : e.kind === "parsons"
-          ? (wrong.length === 1 ? `Line ${wrong[0] + 1} is out of place.` : `${wrong.length} lines are out of place.`)
+          ? (wrong.length === 1 ? `${e.order ? "Step" : "Line"} ${wrong[0] + 1} is out of place.` : `${wrong.length} ${e.order ? "steps" : "lines"} are out of place.`)
           : near ? "Close." : repeat ? "Still not it." : "Not this one.";
       foot = `<div class="dock"><div class="gd-feedback ${ok ? "" : "gd-feedback--incorrect"}" role="status">
           <span class="gd-feedback__badge">${icon(ok ? "check" : "x", 30)}</span>
