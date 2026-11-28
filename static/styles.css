@@ -550,3 +550,11 @@ button.track-unit:disabled { cursor: default; background: none; }
 .badge__mark { color: var(--line); }
 .badge.is-on .badge__mark { color: var(--sun-700); }
 @media (max-width: 480px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+
+/* ---------- app language ---------- */
+.ui-lang-link { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.ui-langs { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.ui-lang .gd-tile__text { display: flex; flex-direction: column; align-items: flex-start; text-align: start; }
+/* Right-to-left languages flip the layout, but code always reads left to right. */
+[dir="rtl"] code, [dir="rtl"] pre, [dir="rtl"] .mono, [dir="rtl"] textarea, [dir="rtl"] .eng-field input { direction: ltr; unicode-bidi: isolate; text-align: left; }
+[dir="rtl"] .icon-btn svg path[d^="M15 5l-7"] { transform: scaleX(-1); transform-origin: center; }

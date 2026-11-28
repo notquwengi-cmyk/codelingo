@@ -30,6 +30,8 @@ const ENGINE_JS: &str = include_str!("../static/engine.js");
 const CNC_JS: &str = include_str!("../static/cnc.js");
 const MECH_JS: &str = include_str!("../static/mech.js");
 const LEARN_JS: &str = include_str!("../static/learn.js");
+const I18N_JS: &str = include_str!("../static/i18n.js");
+mod packs;
 /// Fields whose engine kit has role tracks (see trackUnits in cnc.js and mech.js).
 const KIT_FIELDS: [&str; 2] = ["cnc", "mech"];
 const CATALOG: &str = include_str!("../static/catalog.json");
@@ -281,6 +283,7 @@ impl App {
     fn state(&self) -> Value {
         let mut v = serde_json::to_value(&self.progress).unwrap_or(json!({}));
         v["ai"] = json!(api_key().is_some());
+        v["ui_packs"] = json!(packs::codes());
         v["discord_ready"] = json!(self.presence.available());
         v["hint_cost"] = json!(HINT_COST);
         v["shop"] = json!({ "hearts": HEARTS_COST, "freeze": FREEZE_COST, "max_freezes": MAX_FREEZES, "max_hearts": MAX_HEARTS });
@@ -463,36 +466,7 @@ Here is the table for {ex}:\n{example_json}\n\nNow write the table for: {name}",
         "messages": [{ "role": "user", "content": prompt }]
     });
 
-    let tag = format!("codelingo-{}-{}", std::process::id(), now());
-    let dir = std::env::temp_dir();
-    let body_path = dir.join(format!("{tag}-body.json"));
-    let head_path = dir.join(format!("{tag}-headers.txt"));
-    fs::write(&body_path, body.to_string()).map_err(|e| e.to_string())?;
-    // Headers go in a file so the key never shows up in the process list.
-    fs::write(
-        &head_path,
-        format!(
-            "x-api-key: {key}\nanthropic-version: 2026-10-21\nanthropic-beta: server-side-fallback-2026-07-01\ncontent-type: application/json\n"
-        ),
-    )
-    .map_err(|e| e.to_string())?;
-    let out = Command::new("curl")
-        .args(["-sS", "--max-time", "240", "https://api.anthropic.com/v1/messages"])
-        .arg("-H")
-        .arg(format!("@{}", head_path.display()))
-        .arg("--data-binary")
-        .arg(format!("@{}", body_path.display()))
-        .output();
-    let _ = fs::remove_file(&head_path);
-    let _ = fs::remove_file(&body_path);
-    let out = out.map_err(|e| format!("Could not run curl: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("Network error: {}", String::from_utf8_lossy(&out.stderr).trim()));
-    }
-    let resp: Value = serde_json::from_slice(&out.stdout).map_err(|_| "Unexpected reply from the Claude API.".to_string())?;
-    if let Some(err) = resp.get("error") {
-        return Err(format!("Claude API: {}", err["message"].as_str().unwrap_or("request failed")));
-    }
+    let resp = claude(&key, &body, 240)?;
     if resp["stop_reason"] == "refusal" {
         return Err(format!("Claude declined to build a course for \"{name}\". Try another language."));
     }
@@ -519,6 +493,137 @@ Here is the table for {ex}:\n{example_json}\n\nNow write the table for: {name}",
         spec.short = spec.short.chars().take(2).collect();
     }
     Ok(spec)
+}
+
+/// One request to the Messages API through curl. The key goes in a header file, so it never
+/// shows up in the process list, and the file is deleted straight after.
+fn claude(key: &str, body: &Value, secs: u32) -> Result<Value, String> {
+    let tag = format!("codelingo-{}-{}-{}", std::process::id(), now(), rand_tag());
+    let dir = std::env::temp_dir();
+    let body_path = dir.join(format!("{tag}-body.json"));
+    let head_path = dir.join(format!("{tag}-headers.txt"));
+    fs::write(&body_path, body.to_string()).map_err(|e| e.to_string())?;
+    // Headers go in a file so the key never shows up in the process list.
+    fs::write(
+        &head_path,
+        format!(
+            "x-api-key: {key}\nanthropic-version: 2026-10-21\nanthropic-beta: server-side-fallback-2026-07-01\ncontent-type: application/json\n"
+        ),
+    )
+    .map_err(|e| e.to_string())?;
+    let out = Command::new("curl")
+        .args(["-sS", "--max-time", &secs.to_string(), "https://api.anthropic.com/v1/messages"])
+        .arg("-H")
+        .arg(format!("@{}", head_path.display()))
+        .arg("--data-binary")
+        .arg(format!("@{}", body_path.display()))
+        .output();
+    let _ = fs::remove_file(&head_path);
+    let _ = fs::remove_file(&body_path);
+    let out = out.map_err(|e| format!("Could not run curl: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("Network error: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    let resp: Value = serde_json::from_slice(&out.stdout).map_err(|_| "Unexpected reply from the Claude API.".to_string())?;
+    if let Some(err) = resp.get("error") {
+        return Err(format!("Claude API: {}", err["message"].as_str().unwrap_or("request failed")));
+    }
+    Ok(resp)
+}
+
+fn rand_tag() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos() as u64).unwrap_or(0)
+}
+
+// ---------- spoken languages ----------
+
+/// Language codes become file names, so only short codes of letters, digits and dashes pass.
+fn valid_ui_lang(code: &str) -> bool {
+    !code.is_empty() && code.len() <= 48 && code != "en" && code.chars().all(|c| c.is_alphanumeric() || c == '-')
+}
+
+/// The tags and number slots a piece of text carries, sorted, so a translation can be checked
+/// to have kept every one: <1>…</1>, <2/> and {0}.
+fn marks(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let b: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < b.len() {
+        let open = b[i];
+        if open == '<' || open == '{' {
+            let close = if open == '<' { '>' } else { '}' };
+            if let Some(j) = b[i + 1..].iter().position(|&c| c == close) {
+                let inner: String = b[i + 1..i + 1 + j].iter().collect();
+                let core = inner.trim_start_matches('/').trim_end_matches('/');
+                if !core.is_empty() && core.len() <= 3 && core.chars().all(|c| c.is_ascii_digit()) {
+                    out.push(format!("{open}{inner}{close}"));
+                    i += j + 2;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    out.sort();
+    out
+}
+
+fn ui_cache_path(data: &std::path::Path, code: &str) -> PathBuf {
+    data.join("i18n").join(format!("{code}.json"))
+}
+
+fn ui_cache(data: &std::path::Path, code: &str) -> serde_json::Map<String, Value> {
+    let mut m = packs::pack(code);
+    if let Ok(t) = fs::read_to_string(ui_cache_path(data, code)) {
+        if let Ok(Value::Object(saved)) = serde_json::from_str::<Value>(&t) {
+            m.extend(saved);
+        }
+    }
+    m
+}
+
+fn translate(key: &str, lang: &str, items: &[String]) -> Result<Vec<Option<String>>, String> {
+    let list: Vec<Value> = items.iter().enumerate().map(|(i, t)| json!({ "i": i, "text": t })).collect();
+    let prompt = format!(
+        "Translate the interface and lesson text of Codelingo, a beginner app that teaches coding and engineering, from English into {lang}. Each item is one piece of text from the screen.\n\nRules:\n- Keep every tag exactly: <1>word</1> wraps words you translate in place (move the tag with them), <2/> is a part of the screen such as a code chip or a button that must stay. Keep {{0}}, {{1}} (numbers) and &lt; &gt; &amp; as they are.\n- Never translate code, variable names, file names, keyboard keys, units (N, mm, MPa, rpm), standard and source names (ISO 2768, NIST, Machinery's Handbook), or the names Codelingo, Tab and programming languages.\n- Keep the meaning exact: these are facts people learn from. Don't add, drop or soften anything.\n- Write it the way a friendly app in {lang} would: short, plain, and natural for a beginner.\n- If an item is only code or a name, return it unchanged.\n- Words the code prints or the learner types, such as Hello, Hi, Bye and Good morning, stay in English, because the code is in English.\n- Return one translation for every item, with the same i.\n\n{}",
+        serde_json::to_string(&list).unwrap_or_default(),
+        lang = lang
+    );
+    let schema = json!({
+        "type": "object",
+        "properties": { "items": { "type": "array", "items": {
+            "type": "object",
+            "properties": { "i": { "type": "integer" }, "t": { "type": "string" } },
+            "required": ["i", "t"], "additionalProperties": false } } },
+        "required": ["items"], "additionalProperties": false
+    });
+    let body = json!({
+        "model": "claude-opus-5-5",
+        "max_tokens": 16000,
+        "fallbacks": "default",
+        "output_config": { "effort": "low", "format": { "type": "json_schema", "schema": schema } },
+        "messages": [{ "role": "user", "content": prompt }]
+    });
+    let resp = claude(key, &body, 180)?;
+    if resp["stop_reason"] == "refusal" {
+        return Err(format!("Claude declined to translate into {lang}."));
+    }
+    let text = resp["content"]
+        .as_array()
+        .and_then(|blocks| blocks.iter().find(|b| b["type"] == "text"))
+        .and_then(|b| b["text"].as_str())
+        .ok_or("The reply had no translation in it.")?;
+    let v: Value = serde_json::from_str(text).map_err(|_| "The translation came back malformed.".to_string())?;
+    let mut out = vec![None; items.len()];
+    for it in v["items"].as_array().cloned().unwrap_or_default() {
+        let (Some(i), Some(t)) = (it["i"].as_u64(), it["t"].as_str()) else { continue };
+        let i = i as usize;
+        // A translation that lost a tag or a number slot would drop a button or a value, so it's refused.
+        if i < items.len() && !t.trim().is_empty() && marks(t) == marks(&items[i]) {
+            out[i] = Some(t.to_string());
+        }
+    }
+    Ok(out)
 }
 
 // ---------- http ----------
@@ -627,6 +732,7 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
         (Method::Get, "/cnc.js") => reply(req, 200, "text/javascript; charset=utf-8", CNC_JS.into()),
         (Method::Get, "/mech.js") => reply(req, 200, "text/javascript; charset=utf-8", MECH_JS.into()),
         (Method::Get, "/learn.js") => reply(req, 200, "text/javascript; charset=utf-8", LEARN_JS.into()),
+        (Method::Get, "/i18n.js") => reply(req, 200, "text/javascript; charset=utf-8", I18N_JS.into()),
         (Method::Get, "/catalog.json") => reply(req, 200, "application/json", CATALOG.into()),
         (Method::Get, "/vendor/three.module.js") => reply(req, 200, "text/javascript; charset=utf-8", THREE_MODULE.into()),
         (Method::Get, "/vendor/three.core.js") => reply(req, 200, "text/javascript; charset=utf-8", THREE_CORE.into()),
@@ -876,6 +982,63 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
                 }
                 Err(e) => err_reply(req, 502, &e),
             }
+        }
+        (Method::Get, "/api/i18n") => {
+            let code = q.get("lang").cloned().unwrap_or_default();
+            if !valid_ui_lang(&code) {
+                return json_reply(req, json!({ "items": {}, "key": api_key().is_some() }));
+            }
+            let data = app.lock().unwrap().data.clone();
+            json_reply(req, json!({ "items": ui_cache(&data, &code), "key": api_key().is_some() }));
+        }
+        (Method::Post, "/api/translate") => {
+            let code = input["lang"].as_str().unwrap_or("").to_string();
+            let name: String = input["name"].as_str().unwrap_or("").chars().take(40).collect();
+            if !valid_ui_lang(&code) || name.trim().is_empty() {
+                return err_reply(req, 400, "Pick a language first.");
+            }
+            let items: Vec<String> = input["items"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|x| x.as_str()).filter(|x| x.len() <= 4000).take(80).map(String::from).collect())
+                .unwrap_or_default();
+            let data = app.lock().unwrap().data.clone();
+            let mut cache = ui_cache(&data, &code);
+            let mut found = serde_json::Map::new();
+            let mut missing = Vec::new();
+            for it in items {
+                match cache.get(&it) {
+                    Some(t) => { found.insert(it, t.clone()); }
+                    None => missing.push(it),
+                }
+            }
+            let mut error = String::new();
+            if !missing.is_empty() {
+                match api_key() {
+                    None if packs::pack(&code).is_empty() => error = format!("{name} isn't built in, so Claude has to translate it. Set ANTHROPIC_API_KEY and restart Codelingo. Until then the app stays in English."),
+                    None => error = "Only the built-in words are translated. Set ANTHROPIC_API_KEY and restart Codelingo to translate everything.".into(),
+                    // The lock is free while Claude translates.
+                    Some(key) => match translate(&key, &name, &missing) {
+                        Ok(got) => {
+                            let _a = app.lock().unwrap();
+                            let mut saved: serde_json::Map<String, Value> = fs::read_to_string(ui_cache_path(&data, &code))
+                                .ok()
+                                .and_then(|t| serde_json::from_str(&t).ok())
+                                .unwrap_or_default();
+                            for (src, t) in missing.iter().zip(got) {
+                                if let Some(t) = t {
+                                    saved.insert(src.clone(), json!(t));
+                                    found.insert(src.clone(), json!(t));
+                                    cache.insert(src.clone(), json!(t));
+                                }
+                            }
+                            let _ = fs::create_dir_all(data.join("i18n"));
+                            let _ = fs::write(ui_cache_path(&data, &code), serde_json::to_string_pretty(&saved).unwrap_or_default());
+                        }
+                        Err(e) => error = e,
+                    },
+                }
+            }
+            json_reply(req, json!({ "items": found, "error": error }));
         }
         (Method::Post, "/api/reset") => {
             let mut a = app.lock().unwrap();

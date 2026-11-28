@@ -25,6 +25,7 @@
     star: `<path d="M12 2.6l2.85 5.95 6.55.85-4.8 4.55 1.25 6.5L12 17.3l-5.85 3.15 1.25-6.5-4.8-4.55 6.55-.85z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>`,
     check: `<path d="M5 12.5l4.5 4.5L19 7.5" ${S} stroke-width="3.4"/>`,
     x: `<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" ${S} stroke-width="3.4"/>`,
+    globe: `<circle cx="12" cy="12" r="8.6" ${S} stroke-width="2.2"/><path d="M3.6 12h16.8M12 3.4c2.6 2.6 3.6 5.5 3.6 8.6s-1 6-3.6 8.6c-2.6-2.6-3.6-5.5-3.6-8.6s1-6 3.6-8.6z" ${S} stroke-width="2.2"/>`,
     lock: `<rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5" ${S} stroke-width="2.6"/>`,
     flame: `<path d="M12 2.5c.8 3.2 4.8 5.6 4.8 10.6A4.8 4.8 0 0 1 12 21.5a4.8 4.8 0 0 1-4.8-4.8c0-2.4 1.3-3.9 2.3-5 .2 1.5.9 2.4 1.9 2.8-.6-3.6.1-6.5.6-9z" fill="currentColor"/>`,
     gem: `<path d="M7 4h10l4 5-9 11L3 9z" fill="currentColor"/><path d="M3 9h18M9 4l3 16 3-16" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.2" stroke-linejoin="round"/>`,
@@ -385,10 +386,38 @@
       <div class="topbar">
         ${back ? `<button class="icon-btn" data-action="ob-back" aria-label="Go back"><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" ${S} stroke-width="3"/></svg></button>` : ""}
         <div class="spacer">${progress(step / total)}</div>
+        ${uiLangLink()}
       </div>
       ${body}
     </div>
     <div class="footer">${footer}</div>`;
+  }
+
+  // ---------- app language (spoken, not programming) ----------
+  const I18N = window.I18N;
+  const uiLangLink = () => I18N ? `<button class="link-btn ui-lang-link" data-action="ui-lang" data-no-tr aria-label="App language">${icon("globe", 18)} ${esc(I18N.native(I18N.lang) || I18N.name)}</button>` : "";
+  function uiLangView() {
+    const cur = I18N.lang, packs = new Set(A.st?.ui_packs || []), ai = !!A.st?.ai;
+    const tiles = I18N.LANGS.map(([code, native, english]) => `<button type="button" class="gd-tile ui-lang ${cur === code ? "gd-tile--selected" : ""}" data-action="set-ui-lang" data-code="${code}" data-no-tr>
+        <span class="gd-tile__text">${esc(native)}<span class="tile-sub">${esc(english)}${code !== "en" && packs.has(code) ? " · built in" : ""}</span></span></button>`).join("");
+    const st = I18N.status;
+    return `<div class="screen">
+      <div class="topbar"><button class="icon-btn" data-action="ui-back" aria-label="Back">${icon("x", 26)}</button><div class="spacer"></div></div>
+      <h1 class="t-title">App language</h1>
+      <p class="t-body">The language Codelingo talks to you in. Code, numbers and units stay as they are.</p>
+      ${ai ? `<p class="t-small">Words that aren't built in are translated by Claude the first time you see them, then kept on this computer.</p>`
+        : `<p class="t-small">Without an API key, only the built-in words are translated and lessons stay in English. Start Codelingo with ANTHROPIC_API_KEY set to translate everything into any language.</p>`}
+      ${st.error && cur !== "en" ? `<p class="t-small err" role="alert">${esc(st.error)}</p>` : ""}
+      <div class="grid ui-langs">${tiles}</div>
+      ${card("Another language", `
+        <p class="t-small">Type any language by name. It's translated by Claude, so it needs the API key.</p>
+        <form class="row" data-form="ui-lang" style="margin-top:var(--space-3)">
+          <input class="field" name="name" maxlength="40" placeholder="e.g. Basque, Welsh, Tagalog" aria-label="Language name">
+          <button class="gd-btn gd-btn--secondary" type="submit"><span class="gd-btn__label">Use it</span></button>
+        </form>
+        ${cur.startsWith("x-") ? `<p class="t-small" style="margin-top:var(--space-2)" data-no-tr>Now: ${esc(I18N.name)}</p>` : ""}`)}
+      <p class="t-small">Translations are made by machine and nobody has checked them. If something reads wrong, switch back to English to see the original.</p>
+    </div>`;
   }
 
   function langPicker(switching) {
@@ -998,6 +1027,7 @@
         <label class="gd-toggle"><input class="gd-toggle__input" type="checkbox" role="switch" data-action="sound" ${FX.muted ? "" : "checked"}><span class="gd-toggle__track"><span class="gd-toggle__knob"></span></span><span class="t-small">Sound</span></label>
         ${st.discord_ready ? `<label class="gd-toggle"><input class="gd-toggle__input" type="checkbox" role="switch" data-action="discord" ${st.discord ? "checked" : ""}><span class="gd-toggle__track"><span class="gd-toggle__knob"></span></span><span class="t-small">Show on Discord</span></label>` : ""}
         <span class="t-small">${chip("xp", st.xp, "total XP")}</span>
+        ${uiLangLink()}
         <button class="link-btn" data-action="reset">Reset progress</button>
       </div>
     </div>`;
@@ -1085,6 +1115,7 @@
   // ---------- simple screens ----------
   const VIEWS = {
     profile: profileView,
+    uilang: uiLangView,
     engines: enginesView,
     roles: rolesView,
     engine: () => `<div class="screen engine-screen"><div id="eng"></div></div>`,
@@ -1240,6 +1271,9 @@
         return;
       }
       case "profile": A.err = ""; return go("profile");
+      case "ui-lang": A.uiBack = A.view === "uilang" ? A.uiBack : A.view; return go("uilang");
+      case "ui-back": return go(A.uiBack || (A.st?.onboarded ? "path" : "onboard"));
+      case "set-ui-lang": if (el.dataset.code !== I18N.lang) I18N.set(el.dataset.code); return;
       case "buy": {
         try {
           A.st = await api("/api/buy", { item: el.dataset.item });
@@ -1343,6 +1377,13 @@
     if (el) act(el.dataset.action, el);
   });
   root.addEventListener("submit", async (ev) => {
+    const lf = ev.target.closest("[data-form=ui-lang]");
+    if (lf) {
+      ev.preventDefault();
+      const name = new FormData(lf).get("name").toString().trim();
+      if (name) I18N.custom(name);
+      return;
+    }
     const form = ev.target.closest("[data-form=build]");
     if (!form) return;
     ev.preventDefault();
@@ -1468,10 +1509,12 @@
     splashEl.remove();
   }
 
+  I18N?.on(() => { if (A.view === "uilang") render(); });
+
   async function boot() {
     A.view = "loading"; render();
     try {
-      [A.st, A.langs] = await Promise.all([api("/api/state"), api("/api/languages"), loadCatalog()]);
+      [A.st, A.langs] = await Promise.all([api("/api/state"), api("/api/languages"), loadCatalog(), I18N?.ready]);
       if (A.st.onboarded && A.st.lang) {
         splashStep(62, `Opening ${A.langs.find((l) => l.id === A.st.lang)?.name || "your course"}`);
         await loadCourse(A.st.lang);

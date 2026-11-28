@@ -14,6 +14,16 @@ This opens the Codelingo window. The UI is also served at http://localhost:8137.
 
 If you build inside a very deep folder on Windows and hit "The system cannot find the path specified", set `CARGO_TARGET_DIR` to a short path.
 
+## App language
+
+The globe button switches the language the app talks to you in. Code, numbers and units stay as they are.
+
+- Built in, no key needed: Chinese (Simplified), Turkish, Greek, Spanish, Arabic and Russian. These cover the screens and the Start here lesson.
+- Any other language, and the lessons themselves: set `ANTHROPIC_API_KEY`. Claude translates each piece of text the first time it appears, and it's saved in `data/i18n/`.
+- Right-to-left languages such as Arabic flip the layout. Code stays left to right.
+
+The translations were made by a model and haven't been checked by native speakers.
+
 ## Teaching methods built in
 
 - Worked example first, then faded practice: predict the output, fill the blank, build the code (Parsons problems), and typed and written answers.
