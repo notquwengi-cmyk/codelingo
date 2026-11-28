@@ -23,6 +23,23 @@ If you build inside a very deep folder on Windows and hit "The system cannot fin
 - Small lessons and gentle motivation: a daily streak with its own screen after the first lesson of each day, a daily XP goal, hearts you earn back by practising, and gems. A lesson pays 5 gems and a hint costs 3.
 - Placement check for people who already code.
 
+## For complete beginners
+
+- **Start here:** a free nine-step first lesson (no hearts) that explains what a program is, what quotes and comments do, and how lessons work, before Unit 1.
+- **Tap a word to see what it means.** Code and engineering terms in a lesson are underlined, up to four per screen, with a one-line plain meaning.
+- **One free retry on a near miss.** If a typed answer is only a little off (a stray quote, a capital letter), you get another go without losing a heart.
+- **50/50:** on questions with four or more options, spend a hint's worth of gems to remove two wrong ones.
+- **Comments are ignored** when written code is checked.
+- **Formulas as code.** The mechanical lessons ask you to write formulas such as `stress = F / A` as code. The checker works your formula out at random inputs, so any correct arrangement passes, and it explains missing `*`, wrong capitals and brackets.
+
+## Rewards
+
+- **Answers in a row:** a run of three or more shows a chip. A best run of 5 or 10 in a lesson adds bonus XP.
+- **Done screen recap:** the questions you missed, with their answers, under "Worth another look".
+- **Profile:** your stats, 14 badges, and a shop. Gems buy a heart refill (10) or a streak freeze (20, hold up to 2). Each freeze covers one missed day. Gems are only earned, never sold.
+- **Dark mode follows the system** until you pick one in the app.
+- **Engine undo and redo** (Ctrl+Z, Ctrl+Y) for scene edits.
+
 ## Engines
 
 There is a learning engine for each of 12 fields (CNC, mechanical, CAD, electrical, embedded, software, automation, manufacturing, computer science, vehicles, testing and hybrid careers). In each engine you pick a role, switch between 2D and 3D views, and build and script small scenes or games.

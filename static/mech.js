@@ -691,6 +691,47 @@
   };
   const hash = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 
+
+  // ---------- formulas as code ----------
+  // Each unit gets one or two "write it as code" questions, using only formulas the unit
+  // already teaches. Graded by working the learner's formula out at random inputs, so any
+  // correct arrangement passes: F / A, (F)/(A) and F * (1/A) are all right.
+  const C = (lhs, expr, vars, q, hint, why) => ({ k: "code", lhs, expr, vars, q, hint, why });
+  const CODE = {
+    m1: [C("celsius", "kelvin - 273.15", { kelvin: [250, 600] }, "Write the kelvin-to-°C rule as code. The temperature is in a variable called `kelvin`.", "Take away 273.15.", "celsius = kelvin - 273.15, the rule behind the 350 K question."),
+      C("absolute", "gauge + atm", { gauge: [0.5, 10], atm: [0.95, 1.05] }, "Write absolute pressure as code, from `gauge` and `atm`.", "Absolute = gauge + atmospheric.", "absolute = gauge + atm, the rule this unit teaches.")],
+    m2: [C("M", "F * d", { F: [10, 500], d: [0.05, 2] }, "Write the moment of a force as code. The force is `F` (N) and its distance from the pivot is `d` (m).", "Moment = force × distance. Code writes × as *.", "M = F * d, in N·m.")],
+    m3: [C("growth", "alpha * L * dT", { alpha: [1e-5, 3e-5], L: [100, 5000], dT: [10, 200] }, "Write ΔL = αLΔT as code, using `alpha`, `L` and `dT`.", "Multiply all three with *.", "growth = alpha * L * dT.")],
+    m4: [C("stress", "F / A", { F: [1000, 50000], A: [10, 1000] }, "Write the stress formula as code. Force `F` is in N and area `A` in mm².", "Stress = force ÷ area. Code writes ÷ as /.", "stress = F / A, which gives MPa when F is in N and A in mm²."),
+      C("delta", "F * L / (A * E)", { F: [1000, 50000], L: [100, 3000], A: [10, 1000], E: [50000, 210000] }, "Write the stretch δ = FL/(AE) as code, using `F`, `L`, `A` and `E`.", "Put A * E in brackets, so you divide by both.", "delta = F * L / (A * E). Without the brackets, F * L / A * E would multiply by E."),
+      C("fos", "yield_strength / stress", { yield_strength: [100, 600], stress: [10, 300] }, "Write the factor of safety as code, from `yield_strength` and `stress`.", "Strength over working stress.", "fos = yield_strength / stress.")],
+    m5: [C("sigma", "6 * M / (b * h^2)", { M: [1e5, 1e7], b: [10, 100], h: [20, 200] }, "Write the bending stress of a rectangle, σ = 6M/(bh²), as code. Use `M`, `b` and `h`; write powers with ^ or **.", "6 * M, divided by (b * h^2).", "sigma = 6 * M / (b * h^2). Python and JavaScript write h**2."),
+      C("P", "pi^2 * E * I / (K * L)^2", { E: [70000, 210000], I: [1e3, 1e6], K: [0.5, 2], L: [500, 5000] }, "Write Euler's buckling load P = π²EI/(KL)² as code. Use `pi`, `E`, `I`, `K` and `L`.", "Square (K * L) as a whole: (K * L)^2.", "P = pi^2 * E * I / (K * L)^2.")],
+    m6: [C("ke", "0.5 * m * v^2", { m: [1, 2000], v: [0.5, 40] }, "Write kinetic energy, ½mv², as code using `m` and `v`.", "½ is 0.5, or 1/2 in brackets.", "ke = 0.5 * m * v^2."),
+      C("wn", "sqrt(k / m)", { k: [100, 10000], m: [0.5, 50] }, "Write the natural frequency ωn = √(k/m) as code. Use `sqrt()`.", "sqrt(k / m).", "wn = sqrt(k / m), in rad/s.")],
+    m7: [C("n2", "n1 * z1 / z2", { n1: [100, 3000], z1: [10, 40], z2: [20, 100] }, "Write the output speed of a gear pair as code. The driver turns at `n1` with `z1` teeth; the driven gear has `z2`.", "Speed goes down by the tooth ratio: n1 × z1 ÷ z2.", "n2 = n1 * z1 / z2."),
+      C("T", "K * F * d", { K: [0.1, 0.3], F: [1000, 50000], d: [0.004, 0.03] }, "Write the bolt torque rule T = KFd as code.", "Multiply the three.", "T = K * F * d, with d in metres for N·m."),
+      C("L10", "(C / P)^3", { C: [5, 100], P: [0.5, 20] }, "Write ball bearing life, L10 = (C/P)³, as code.", "Bracket C / P, then cube it.", "L10 = (C / P)^3, in millions of revolutions.")],
+    m9: [C("BA", "pi * (R + K * T) * angle / 180", { R: [0.5, 10], K: [0.3, 0.5], T: [0.5, 5], angle: [30, 150] }, "Write the bend allowance as code: π × (R + K × T) × angle ÷ 180.", "Keep R + K * T in brackets.", "BA = pi * (R + K * T) * angle / 180.")],
+    m10: [C("Q", "m * c * dT", { m: [0.1, 10], c: [400, 4200], dT: [1, 100] }, "Write the heat to warm something, Q = mcΔT, as code using `m`, `c` and `dT`.", "Multiply the three.", "Q = m * c * dT, in joules."),
+      C("eff", "1 - Tc / Th", { Tc: [250, 350], Th: [400, 900] }, "Write Carnot efficiency as code, from the cold and hot temperatures `Tc` and `Th` in kelvin.", "1 minus the ratio.", "eff = 1 - Tc / Th. Division happens before the minus.")],
+    m11: [C("p", "rho * g * h", { rho: [700, 1200], g: [9.7, 9.9], h: [0.5, 50] }, "Write the pressure under a liquid, p = ρgh, as code using `rho`, `g` and `h`.", "Multiply the three.", "p = rho * g * h, in pascals."),
+      C("Re", "rho * v * D / mu", { rho: [700, 1200], v: [0.1, 5], D: [0.01, 0.5], mu: [0.0005, 0.01] }, "Write the Reynolds number Re = ρvD/μ as code.", "rho * v * D, then divide by mu.", "Re = rho * v * D / mu.")],
+    m12: [C("F", "p * A", { p: [1e5, 2e7], A: [1e-4, 0.05] }, "Write the force from a cylinder as code, from pressure `p` and piston area `A`.", "Force = pressure × area.", "F = p * A, in N when p is in Pa and A in m²."),
+      C("F2", "F1 * A2 / A1", { F1: [10, 1000], A1: [1, 10], A2: [10, 200] }, "Pascal's principle: write the output force `F2` as code from `F1`, `A1` and `A2`.", "The force grows by the area ratio A2 ÷ A1.", "F2 = F1 * A2 / A1.")],
+    m13: [C("q", "k * A * dT / t", { k: [0.02, 400], A: [0.1, 10], dT: [1, 100], t: [0.001, 0.5] }, "Write heat flow through a wall, q = kAΔT/t, as code.", "k * A * dT, divided by the thickness t.", "q = k * A * dT / t, in watts."),
+      C("q", "h * A * dT", { h: [2, 200], A: [0.1, 10], dT: [1, 100] }, "Write convection, q = hAΔT, as code.", "Multiply the three.", "q = h * A * dT, in watts.")],
+    m14: [C("RPN", "S * O * D", { S: [1, 10], O: [1, 10], D: [1, 10] }, "Write the FMEA risk priority number as code, from `S`, `O` and `D`.", "Severity × occurrence × detection.", "RPN = S * O * D.")],
+    m15: [C("cpk", "min(USL - mean, mean - LSL) / (3 * s)", { USL: [18, 30], LSL: [0, 10], mean: [11, 17], s: [0.5, 3] }, "Write Cpk as code using `min()`, `USL`, `LSL`, `mean` and `s`.", "The smaller gap to a limit, over 3 * s.", "cpk = min(USL - mean, mean - LSL) / (3 * s), as in the NIST example.")],
+  };
+  const CODE_BR = {
+    rel: [C("R", "exp(-lambda * t)", { lambda: [1e-4, 5e-3], t: [10, 2000] }, "Write reliability R = e^(−λt) as code. Use `exp()`, `lambda` and `t`.", "exp(-lambda * t).", "R = exp(-lambda * t), the chance of running t hours without a failure."),
+      C("A", "MTBF / (MTBF + MTTR)", { MTBF: [10, 500], MTTR: [1, 50] }, "Write inherent availability as code from `MTBF` and `MTTR`.", "Bracket the bottom: (MTBF + MTTR).", "A = MTBF / (MTBF + MTTR).")],
+    lean: [C("oee", "avail * perf * qual", { avail: [0.5, 1], perf: [0.5, 1], qual: [0.5, 1] }, "Write OEE as code from `avail`, `perf` and `qual` (each a fraction).", "Multiply the three.", "oee = avail * perf * qual.")],
+  };
+  for (const u of CORE) if (CODE[u.id]) u.qs.push(...CODE[u.id]);
+  for (const [b, qs] of Object.entries(CODE_BR)) if (BR[b]) BR[b].qs.push(...qs);
+
   // ---------- role track ----------
   // The five units on the lessons screen reuse the kit's facts and questions, so nothing new
   // is claimed. Field basics, then the role's tools and drawings, its everyday core physics,
@@ -752,6 +793,10 @@
     if (q.k === "mc") {
       const options = shuffle(q.a);
       return { id: id(), kind: "choice", prompt, options, answer: options.indexOf(q.a[0]), explain: q.why };
+    }
+    if (q.k === "code") {
+      return { id: id(), kind: "write", prompt, formula: { vars: q.vars, expr: q.expr }, answers: [`${q.lhs} = ${q.expr}`],
+        label: "One way to write it", hint: q.hint, explain: q.why, mono: true, before: [], after: [] };
     }
     if (q.k === "num") {
       return { id: id(), kind: "type", prompt, num: q.ans, tol: q.tol, unit: q.unit, answers: [`${q.ans}${q.unit ? " " + q.unit : ""}`],
@@ -887,8 +932,9 @@
         if (q.k === "mc") {
           q._order ||= shuffle(q.a.map((_, i) => i));
           body = `<div class="cnc-tiles" role="radiogroup">${q._order.map((i) => `<button type="button" class="gd-tile" role="radio" aria-checked="false" data-i="${i}">${esc(q.a[i])}</button>`).join("")}</div>`;
-        } else body = `<label class="eng-field">Answer${q.unit ? ` (${esc(q.unit)})` : ""}<input type="text" inputmode="decimal" autocomplete="off" data-in></label>`;
-        d.innerHTML = head() + `<form class="cnc-q"><p class="cnc-q__text">${esc(q.q)}</p>${body}<div class="cnc-fb"></div>
+        } else if (q.k === "code") body = `<label class="eng-field">Code<input type="text" class="mono" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="${esc(q.lhs)} = ..." data-in></label><p class="t-small">Hint: ${esc(q.hint)}</p>`;
+        else body = `<label class="eng-field">Answer${q.unit ? ` (${esc(q.unit)})` : ""}<input type="text" inputmode="decimal" autocomplete="off" data-in></label>`;
+        d.innerHTML = head() + `<form class="cnc-q"><p class="cnc-q__text">${esc(q.q).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>${body}<div class="cnc-fb"></div>
           <button type="submit" class="gd-btn gd-btn--block" data-l="check"><span class="gd-btn__label">Check</span></button></form>`;
         d.querySelector("[data-in]")?.focus();
         const f = d.querySelector("form");
@@ -896,6 +942,12 @@
       }
       function grade(q) {
         if (q.k === "mc") { const s = d.querySelector('.gd-tile[aria-checked="true"]'); if (!s) return { none: true }; return { ok: +s.dataset.i === 0, tile: s }; }
+        if (q.k === "code") {
+          const src = d.querySelector("[data-in]").value.trim();
+          if (!src) return { none: true };
+          const g = window.Learn ? window.Learn.checkFormula({ vars: q.vars, expr: q.expr }, src) : { ok: false, note: "The formula checker didn't load." };
+          return { ok: g.ok, close: !!g.near, msg: g.note || "" };
+        }
         const v = d.querySelector("[data-in]").value.trim().replace(/,/g, "");
         if (!v) return { none: true };
         const n = parseFloat(v);
@@ -911,7 +963,7 @@
         const repeat = S.seen.has(qi); S.seen.add(qi);
         if (r.ok) sfx("correct"); else { sfx("wrong"); S.miss.add(qi); }
         if (q.k === "mc") d.querySelectorAll(".gd-tile").forEach((t) => { t.disabled = true; if (+t.dataset.i === 0) t.classList.add("gd-tile--correct"); else if (t === r.tile) t.classList.add("gd-tile--incorrect"); });
-        const answer = q.k === "num" ? `The answer is ${q.ans}${q.unit ? " " + q.unit : ""}. ` : "";
+        const answer = q.k === "num" ? `The answer is ${q.ans}${q.unit ? " " + q.unit : ""}. ` : q.k === "code" ? `One way: ${q.lhs} = ${q.expr}. ` : "";
         const title = r.ok ? "Right." : r.close ? "Close." : repeat ? "Still not it." : "Not this one.";
         fb.innerHTML = `<div class="gd-feedback ${r.ok ? "" : "gd-feedback--incorrect"}" role="status"><span class="gd-feedback__badge" aria-hidden="true">${r.ok ? "✓" : "×"}</span>
           <div class="gd-feedback__text"><p class="gd-feedback__title">${title}</p><div class="gd-feedback__message">${r.msg ? esc(r.msg) + " " : ""}${r.ok ? esc(q.why) : esc(answer + q.why)}</div></div></div>`;
@@ -948,6 +1000,6 @@
     mount,
     unitsFor,
     trackUnits,
-    _test: { unitsFor, trackUnits, ROLES, CORE, BR, GEN, CALC, fresh },
+    _test: { CODE, CODE_BR, unitsFor, trackUnits, ROLES, CORE, BR, GEN, CALC, fresh },
   };
 })();

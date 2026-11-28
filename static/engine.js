@@ -455,6 +455,8 @@
             <button type="button" class="gd-btn gd-btn--sm" data-eng="mode" data-m="2d"><span class="gd-btn__label">2D</span></button>
             <button type="button" class="gd-btn gd-btn--sm" data-eng="mode" data-m="3d"><span class="gd-btn__label">3D</span></button>
           </div>
+          <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary eng-undo" data-eng="undo" title="Undo (Ctrl + Z)" disabled><span class="gd-btn__label">Undo</span></button>
+          <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary eng-redo" data-eng="redo" title="Redo (Ctrl + Y)" disabled><span class="gd-btn__label">Redo</span></button>
           <button type="button" class="gd-btn gd-btn--sm eng-play" data-eng="play"><span class="gd-btn__label">Play</span></button>
         </header>
         <div class="eng-main">
@@ -539,6 +541,9 @@
       p.querySelector(".gd-btn__label").textContent = eng.playing ? "Stop" : "Play";
       p.classList.toggle("gd-btn--danger", eng.playing);
       host.querySelector(".eng").classList.toggle("is-playing", eng.playing);
+      const u = $(".eng-undo"), r = $(".eng-redo");
+      if (u) u.disabled = eng.playing || hist.past.length < 2;
+      if (r) r.disabled = eng.playing || !hist.future.length;
     }
     function renderStatus() {
       const n = eng.project.entities.length;
@@ -551,6 +556,33 @@
     const all = () => { renderBar(); renderList(); renderInspector(); renderStatus(); renderGuide(); };
 
     eng.on("change", (why) => { renderList(); renderStatus(); if (why === "move") syncInspectorPos(); save(); });
+
+    // Undo and redo: a snapshot of the objects after each change. A drag or a run of typing
+    // in one box within 0.8 s is one step, so undo doesn't crawl back a pixel at a time.
+    const hist = { past: [JSON.stringify(eng.project.entities)], future: [], why: "", at: 0, restoring: false };
+    eng.on("change", (why) => {
+      if (hist.restoring) return;
+      const snap = JSON.stringify(eng.project.entities), now = Date.now();
+      if (snap === hist.past[hist.past.length - 1]) return;
+      if ((why === "move" || why === "edit") && why === hist.why && now - hist.at < 800 && hist.past.length > 1) hist.past[hist.past.length - 1] = snap;
+      else { hist.past.push(snap); if (hist.past.length > 101) hist.past.shift(); }
+      hist.future = []; hist.why = why; hist.at = now;
+      renderBar();
+    });
+    function travel(back) {
+      if (eng.playing || (back ? hist.past.length < 2 : !hist.future.length)) return;
+      if (back) hist.future.push(hist.past.pop()); else hist.past.push(hist.future.pop());
+      hist.restoring = true;
+      const sel = eng.sel;
+      eng.project.entities = JSON.parse(hist.past[hist.past.length - 1]);
+      eng.select(eng.get(sel) ? sel : null);
+      eng.dirty(true, "undo");
+      hist.restoring = false; hist.why = "";
+      all();
+      FX.sfx.unselect?.();
+    }
+    eng.undo = () => travel(true);
+    eng.redo = () => travel(false);
     eng.on("select", (id) => { renderList(); renderInspector(); if (id != null && eng.tabs.length > 1 && !eng.holdTab) showTab("scene"); });
 
     // Side tabs: the engine's own panel is "Objects"; a kit adds its own with eng.addTab.
@@ -605,6 +637,8 @@
       if (a === "exit") { eng.stop(); clearTimeout(saveTimer); opt.save(eng.project); return opt.onExit(); }
       if (a === "mode") { eng.setMode(b.dataset.m); FX.sfx.select?.(); return; }
       if (a === "play") { eng.playing ? eng.stop() : eng.play(); b.blur(); return; }
+      if (a === "undo") return eng.undo();
+      if (a === "redo") return eng.redo();
       if (a === "add") { if (eng.playing) eng.stop(); eng.add({ shape: b.dataset.s }); flag("added"); FX.sfx.select?.(); renderInspector(); return; }
       if (a === "pick") { eng.select(Number(b.dataset.id)); return; }
       if (a === "del") { eng.remove(eng.sel); FX.sfx.unselect?.(); return; }
@@ -643,6 +677,11 @@
     const kd = (ev) => {
       if (!eng.playing || typing(ev.target)) {
         if (!eng.playing && !typing(ev.target) && ev.key === "Delete" && eng.sel) { ev.preventDefault(); eng.remove(eng.sel); }
+        if (!eng.playing && !typing(ev.target) && (ev.ctrlKey || ev.metaKey) && !ev.altKey) {
+          const k = ev.key.toLowerCase();
+          if (k === "z" && !ev.shiftKey) { ev.preventDefault(); eng.undo(); }
+          else if (k === "y" || (k === "z" && ev.shiftKey)) { ev.preventDefault(); eng.redo(); }
+        }
         return;
       }
       if (ev.key === "Escape") return eng.stop();

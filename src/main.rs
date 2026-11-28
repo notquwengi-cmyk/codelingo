@@ -29,6 +29,7 @@ const BUILTIN: &str = include_str!("languages.json");
 const ENGINE_JS: &str = include_str!("../static/engine.js");
 const CNC_JS: &str = include_str!("../static/cnc.js");
 const MECH_JS: &str = include_str!("../static/mech.js");
+const LEARN_JS: &str = include_str!("../static/learn.js");
 /// Fields whose engine kit has role tracks (see trackUnits in cnc.js and mech.js).
 const KIT_FIELDS: [&str; 2] = ["cnc", "mech"];
 const CATALOG: &str = include_str!("../static/catalog.json");
@@ -44,6 +45,10 @@ fn valid_cat(id: &str) -> bool {
 const MAX_HEARTS: u32 = 5;
 // A lesson pays 5 gems, so one lesson buys one hint with a little left over.
 const HINT_COST: u32 = 3;
+/// The gem shop: a full set of hearts, or a streak freeze that covers one missed day.
+const HEARTS_COST: u32 = 10;
+const FREEZE_COST: u32 = 20;
+const MAX_FREEZES: u32 = 2;
 
 // ---------- progress ----------
 
@@ -84,6 +89,11 @@ struct Progress {
     hearts: u32,
     gems: u32,
     lessons_done: u32,
+    // Streak freezes bought in the shop, and the numbers the badges are earned from.
+    freezes: u32,
+    best_combo: u32,
+    perfect_lessons: u32,
+    track_lessons: u32,
     courses: HashMap<String, CourseProg>,
     cards: HashMap<String, Card>,
 }
@@ -108,6 +118,10 @@ impl Default for Progress {
             hearts: MAX_HEARTS,
             gems: 0,
             lessons_done: 0,
+            freezes: 0,
+            best_combo: 0,
+            perfect_lessons: 0,
+            track_lessons: 0,
             courses: HashMap::new(),
             cards: HashMap::new(),
         }
@@ -124,7 +138,18 @@ impl Progress {
         self.xp_today = 0;
         self.hearts = MAX_HEARTS;
         if !self.last_day.is_empty() && self.last_day != date && self.last_day != yesterday(date) {
-            self.streak = 0;
+            // Freezes cover missed days, one each. If there are enough, the streak carries on
+            // as if the learner had practised yesterday.
+            let missed = match (day_num(&self.last_day), day_num(date)) {
+                (Some(a), Some(b)) if b > a => (b - a - 1) as u32,
+                _ => u32::MAX,
+            };
+            if missed <= self.freezes {
+                self.freezes -= missed;
+                self.last_day = yesterday(date);
+            } else {
+                self.streak = 0;
+            }
         }
     }
 
@@ -192,6 +217,11 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + if m <= 2 { 1 } else { 0 }, m, d)
 }
 
+fn day_num(date: &str) -> Option<i64> {
+    let p: Vec<i64> = date.split('-').filter_map(|x| x.parse().ok()).collect();
+    (p.len() == 3).then(|| days_from_civil(p[0], p[1], p[2]))
+}
+
 fn yesterday(date: &str) -> String {
     let p: Vec<i64> = date.split('-').filter_map(|x| x.parse().ok()).collect();
     if p.len() != 3 {
@@ -253,6 +283,7 @@ impl App {
         v["ai"] = json!(api_key().is_some());
         v["discord_ready"] = json!(self.presence.available());
         v["hint_cost"] = json!(HINT_COST);
+        v["shop"] = json!({ "hearts": HEARTS_COST, "freeze": FREEZE_COST, "max_freezes": MAX_FREEZES, "max_hearts": MAX_HEARTS });
         if let Some(o) = v.as_object_mut() {
             o.remove("cards");
         }
@@ -595,6 +626,7 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
         (Method::Get, "/engine.js") => reply(req, 200, "text/javascript; charset=utf-8", ENGINE_JS.into()),
         (Method::Get, "/cnc.js") => reply(req, 200, "text/javascript; charset=utf-8", CNC_JS.into()),
         (Method::Get, "/mech.js") => reply(req, 200, "text/javascript; charset=utf-8", MECH_JS.into()),
+        (Method::Get, "/learn.js") => reply(req, 200, "text/javascript; charset=utf-8", LEARN_JS.into()),
         (Method::Get, "/catalog.json") => reply(req, 200, "application/json", CATALOG.into()),
         (Method::Get, "/vendor/three.module.js") => reply(req, 200, "text/javascript; charset=utf-8", THREE_MODULE.into()),
         (Method::Get, "/vendor/three.core.js") => reply(req, 200, "text/javascript; charset=utf-8", THREE_CORE.into()),
@@ -751,7 +783,42 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
             p.xp_today += xp;
             p.gems += 5;
             p.lessons_done += 1;
+            if input["perfect"].as_bool().unwrap_or(false) {
+                p.perfect_lessons += 1;
+            }
+            if input["track"].as_bool().unwrap_or(false) {
+                p.track_lessons += 1;
+            }
+            let combo = input["combo"].as_u64().unwrap_or(0).min(500) as u32;
+            p.best_combo = p.best_combo.max(combo);
             p.extend_streak(&date);
+            a.save();
+            let v = a.state();
+            json_reply(req, v);
+        }
+        (Method::Post, "/api/buy") => {
+            let mut a = app.lock().unwrap();
+            a.progress.roll(&date);
+            let p = &mut a.progress;
+            let (cost, msg) = match input["item"].as_str().unwrap_or("") {
+                "hearts" if p.hearts >= MAX_HEARTS => (0, Some("Your hearts are already full.")),
+                "hearts" => (HEARTS_COST, None),
+                "freeze" if p.freezes >= MAX_FREEZES => (0, Some("You already hold the most freezes you can.")),
+                "freeze" => (FREEZE_COST, None),
+                _ => (0, Some("There's no such item.")),
+            };
+            if let Some(m) = msg {
+                return err_reply(req, 400, m);
+            }
+            if p.gems < cost {
+                return err_reply(req, 400, &format!("That costs {cost} gems. You have {}.", p.gems));
+            }
+            p.gems -= cost;
+            if input["item"] == json!("hearts") {
+                p.hearts = MAX_HEARTS;
+            } else {
+                p.freezes += 1;
+            }
             a.save();
             let v = a.state();
             json_reply(req, v);
