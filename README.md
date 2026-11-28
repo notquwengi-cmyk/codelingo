@@ -29,6 +29,7 @@ The translations were made by a model and haven't been checked by native speaker
 - Worked example first, then faded practice: predict the output, fill the blank, build the code (Parsons problems), and typed and written answers.
 - Retrieval practice with immediate, elaborated feedback. The correct answer is always shown.
 - Mastery: a missed question comes back later in the same lesson.
+- New examples on replay: replaying a language lesson gives new values (numbers, words, list items, loop counts) and a different extra question per unit, so you practise the idea, not the answer.
 - Spaced repetition (SM-2 style) with interleaved review across units.
 - Small lessons and gentle motivation: a daily streak with its own screen after the first lesson of each day, a daily XP goal, hearts you earn back by practising, and gems. A lesson pays 5 gems and a hint costs 3.
 - Placement check for people who already code.
@@ -40,7 +41,7 @@ The translations were made by a model and haven't been checked by native speaker
 - **One free retry on a near miss.** If a typed answer is only a little off (a stray quote, a capital letter), you get another go without losing a heart.
 - **50/50:** on questions with four or more options, spend a hint's worth of gems to remove two wrong ones.
 - **Comments are ignored** when written code is checked.
-- **Formulas as code.** The mechanical lessons ask you to write formulas such as `stress = F / A` as code. The checker works your formula out at random inputs, so any correct arrangement passes, and it explains missing `*`, wrong capitals and brackets.
+- **Formulas as code.** The mechanical and software lessons ask you to write formulas such as `stress = F / A` as code. The checker works your formula out at random inputs, so any correct arrangement passes, and it explains missing `*`, wrong capitals and brackets.
 
 ## Rewards
 
@@ -52,12 +53,15 @@ The translations were made by a model and haven't been checked by native speaker
 
 ## Engines
 
-There is a learning engine for each of 12 fields (CNC, mechanical, CAD, electrical, embedded, software, automation, manufacturing, computer science, vehicles, testing and hybrid careers). In each engine you pick a role, switch between 2D and 3D views, and build and script small scenes or games.
+There is a learning engine for each of 12 fields (CNC, mechanical, CAD, electrical, embedded, software, automation, manufacturing, computer science, vehicles, testing and hybrid careers). In each engine you pick a role, switch between 2D and 3D views, and build and script small scenes or games. While a scene plays you can pause it and step it one frame at a time, scripts can use `world.random()` and `world.sound()`, arrow keys nudge the selected object and Ctrl+D copies it, and a scene can be saved and opened as a file or saved as a picture.
 
 The CNC engine adds a kit:
 
 - A G-code simulator with a controller switch (Fanuc-style, Haas and LinuxCNC mills; Fanuc lathe systems A, B and C, Haas and LinuxCNC lathes). It checks for crashes, rapids into stock, missing feed rates and other common mistakes, and supports roughing, finishing and threading cycles.
 - Lessons for all 37 CNC roles: a shared core (drawings, measurement, shop math, safety, G-code) plus specialist units, with multiple-choice, numeric, typed and simulator questions. Lessons that rest on gaps in the research are marked.
+- A material model: the simulator carves the stock as the program runs, shows the result as a depth map (mill) or turned profile (lathe) and in 3D, and checks rapids against what's actually left.
+- Part challenges: face, pocket, slot, holes and step on the mill; face, turn and two steps on the lathe. Your program is graded against the cut model, and wrong spots are marked.
+- Playback with a block slider and speed control, cycle time with an optional rapid rate, a plain-language explanation of every line, and a library to save and load your programs.
 - A speeds and feeds calculator.
 - Your own machines: make a mill or lathe with its travel, max RPM, feed and tool count, and the simulator checks programs against them. Import an STL or OBJ model of your machine to see it in the 3D view, and export or import a machine as a file.
 
@@ -70,7 +74,12 @@ The mechanical engine adds a kit too:
 
 The kit sits in Lessons and Calculators tabs on the right.
 
-CNC and mechanical roles also get a playable role track on the lessons screen: five units (field basics, tools of the role, everyday tasks, safety and quality, and one job from print to measured part) built from the same research, with a source under every fact. They play in the main lesson player, so they use hearts, mastery re-asks and the SRS. Worked-math questions get new numbers every time (the formula and stated constants stay as sourced), questions come in a new order, and about a third of multiple-choice questions ask you to judge one given answer instead. Practice mixes due track cards in with language cards and draws the rest at random, weighted toward shaky ones, so two sessions in a row differ.
+The software engine adds a kit, with game development first:
+
+- Lessons for all 40 software roles. A shared core of 8 units (numbers in binary, floating point, text and data formats, what operations cost, Git and versions, testing, security, HTTP), then 19 branches: game loops, 3D maths and collisions, rendering, player safety and licences, memory and concurrency, compilers, languages, numerical methods, web, databases, mobile and desktop, architecture, testing, reliability, cloud, security, reverse engineering, machine learning and AI applications. Roles whose daily work has no official description are marked as research gaps.
+- Calculators for frame budget and fixed timestep, texture memory, SLO and error budget, Amdahl's and Little's laws, colour contrast (WCAG 2.2), classifier scores and integer ranges.
+
+CNC, mechanical and software roles also get a playable role track on the lessons screen: five units (field basics, tools of the role, everyday tasks, safety and quality, and one job from print to measured part) built from the same research, with a source under every fact. They play in the main lesson player, so they use hearts, mastery re-asks and the SRS. Worked-math questions get new numbers every time (the formula and stated constants stay as sourced), questions come in a new order, and about a third of multiple-choice questions ask you to judge one given answer instead. Practice mixes due track cards in with language cards and draws the rest at random, weighted toward shaky ones, so two sessions in a row differ.
 
 The simulator is for learning. Always prove out a program on a real machine following its manual.
 

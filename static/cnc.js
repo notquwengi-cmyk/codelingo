@@ -115,6 +115,244 @@
     return { r: s.dia / 2, z0: -s.len, z1: 0 };
   }
 
+  // ---------- material ----------
+  // What is left of the stock, so the simulator knows what has been cut. The mill keeps a
+  // height map of the top face, cut by a flat end mill of the stock card's diameter. The
+  // lathe keeps the radius left at each Z, cut by a square tip TIP wide that sits toward +Z
+  // of the programmed point (a right-hand turning tool). Thread passes aren't carved.
+  // Rapids are checked against this, so a rapid through a pocket you've cut is fine.
+  const TIP = (cfg) => (cfg.units === "inch" ? 0.2 : 5);
+  function makeCut(cfg) {
+    const s = cfg.stock, e = 1e-4, b = stockBox(cfg);
+    if (cfg.machine === "mill") {
+      const R = (s.tool || 0) / 2, cell = Math.max(s.w, s.d) / 160;
+      const nx = Math.max(2, Math.round(s.w / cell)), ny = Math.max(2, Math.round(s.d / cell));
+      const dx = s.w / nx, dy = s.d / ny, h = new Float32Array(nx * ny);
+      const top = (x, y) => { const i = Math.floor((x - b.x0) / dx), j = Math.floor((y - b.y0) / dy); return i < 0 || j < 0 || i >= nx || j >= ny ? null : h[j * nx + i]; };
+      const ring = [[0, 0]];
+      for (let k = 0; k < 12; k++) { const a = (k / 12) * 2 * PI; ring.push([Math.cos(a) * R * 0.98, Math.sin(a) * R * 0.98], [Math.cos(a) * R * 0.5, Math.sin(a) * R * 0.5]); }
+      const solid = (p) => {
+        if (p[2] >= -e || p[2] <= b.z0 + e) return false;
+        for (const [ox, oy] of ring) { const t = top(p[0] + ox, p[1] + oy); if (t != null && p[2] < t - e) return true; }
+        return false;
+      };
+      const dot = (x, y, z) => {
+        if (z >= 0) return;
+        z = Math.max(z, b.z0);
+        const r = Math.max(R, dx / 2), rr = r * r;
+        const i0 = Math.max(0, Math.floor((x - r - b.x0) / dx)), i1 = Math.min(nx - 1, Math.floor((x + r - b.x0) / dx));
+        const j0 = Math.max(0, Math.floor((y - r - b.y0) / dy)), j1 = Math.min(ny - 1, Math.floor((y + r - b.y0) / dy));
+        for (let j = j0; j <= j1; j++) {
+          const cy = b.y0 + (j + 0.5) * dy - y;
+          for (let i = i0; i <= i1; i++) { const cx = b.x0 + (i + 0.5) * dx - x; if (cx * cx + cy * cy <= rr) { const k = j * nx + i; if (z < h[k]) h[k] = z; } }
+        }
+      };
+      const stamp = (pts) => {
+        const step = Math.min(dx, dy) / 2;
+        for (let i = 1; i < pts.length; i++) {
+          const a = pts[i - 1], c = pts[i];
+          if (a[2] >= 0 && c[2] >= 0) continue;
+          const n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / step));
+          for (let k = 0; k <= n; k++) { const t = k / n; dot(a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, a[2] + (c[2] - a[2]) * t); }
+        }
+      };
+      const removed = () => { let v = 0; for (const z of h) v -= z; return v * dx * dy; };
+      return { mill: true, nx, ny, dx, dy, b, h, solid, stamp, removed, depth: s.h };
+    }
+    const N = 300, dz = s.len / N, r = new Float32Array(N).fill(b.r), tip = TIP(cfg);
+    const idx = (z) => Math.floor((z - b.z0) / dz);
+    const solid = (p) => {
+      if (p[0] >= -e || p[0] <= b.z0 + e) return false;
+      const i = idx(p[0]);
+      return i >= 0 && i < N && Math.abs(p[1]) < r[i] - e;
+    };
+    const dot = (z, x) => {
+      x = Math.abs(x);
+      if (x >= b.r) return;
+      const i0 = Math.max(0, idx(z)), i1 = Math.min(N - 1, idx(z + tip));
+      for (let i = i0; i <= i1; i++) if (x < r[i]) r[i] = x;
+    };
+    const stamp = (pts) => {
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], c = pts[i];
+        const n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / (dz / 2)));
+        for (let k = 0; k <= n; k++) { const t = k / n; dot(a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t); }
+      }
+    };
+    const removed = () => { let v = 0; for (const x of r) v += PI * (b.r * b.r - x * x); return v * dz; };
+    return { mill: false, N, dz, b, r, solid, stamp, removed, tip };
+  }
+  const CARVES = { feed: 1, drill: 1 };
+
+  // A triangle list for the 3D view, in engine units (k per stock unit).
+  function cutMesh(cut, k) {
+    const out = [];
+    const tri = (a, b, c) => out.push(...a, ...b, ...c);
+    const quad = (a, b, c, d) => { tri(a, b, c); tri(a, c, d); };
+    if (cut.mill) {
+      const { nx, ny, dx, dy, b, h } = cut;
+      const P = (x, y, z) => [x * k, z * k, -y * k];
+      const X = (i) => b.x0 + i * dx, Y = (j) => b.y0 + j * dy, H = (i, j) => (i < 0 || j < 0 || i >= nx || j >= ny ? null : h[j * nx + i]);
+      // Top faces, one quad per run of equal height along a row.
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx;) {
+        const z = h[j * nx + i]; let e = i;
+        while (e + 1 < nx && h[j * nx + e + 1] === z) e++;
+        quad(P(X(i), Y(j), z), P(X(e + 1), Y(j), z), P(X(e + 1), Y(j + 1), z), P(X(i), Y(j + 1), z));
+        i = e + 1;
+      }
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        const z = H(i, j);
+        // Walls where this cell stands above its neighbour (or the stock's edge).
+        const wall = (n, a, c) => { const lo = n == null ? b.z0 : n; if (z > lo + 1e-9) quad(P(...a, lo), P(...c, lo), P(...c, z), P(...a, z)); };
+        wall(H(i + 1, j), [X(i + 1), Y(j)], [X(i + 1), Y(j + 1)]);
+        wall(H(i - 1, j), [X(i), Y(j + 1)], [X(i), Y(j)]);
+        wall(H(i, j + 1), [X(i + 1), Y(j + 1)], [X(i), Y(j + 1)]);
+        wall(H(i, j - 1), [X(i), Y(j)], [X(i + 1), Y(j)]);
+      }
+      quad(P(b.x0, b.y0, b.z0), P(b.x0, b.y1, b.z0), P(b.x1, b.y1, b.z0), P(b.x1, b.y0, b.z0));
+    } else {
+      const { N, dz, b, r } = cut, A = 40;
+      const ring = (z, rad) => Array.from({ length: A }, (_, a) => [z * k, rad * k * Math.cos((a / A) * 2 * PI), rad * k * Math.sin((a / A) * 2 * PI)]);
+      let i = 0;
+      const disc = (z, r0, r1) => { if (Math.abs(r0 - r1) < 1e-9) return; const a = ring(z, r0), c = ring(z, r1); for (let n = 0; n < A; n++) quad(a[n], a[(n + 1) % A], c[(n + 1) % A], c[n]); };
+      disc(b.z0, 0, r[0]);
+      while (i < N) {
+        let j = i; while (j + 1 < N && Math.abs(r[j + 1] - r[i]) < 1e-9) j++;
+        const z0 = b.z0 + i * dz, z1 = b.z0 + (j + 1) * dz, a = ring(z0, r[i]), c = ring(z1, r[i]);
+        for (let n = 0; n < A; n++) quad(a[n], a[(n + 1) % A], c[(n + 1) % A], c[n]);
+        disc(z1, r[i], j + 1 < N ? r[j + 1] : 0);
+        i = j + 1;
+      }
+    }
+    return new Float32Array(out);
+  }
+
+  // ---------- part challenges ----------
+  // Make a part, checked against the cut model. Sizes are in inches from the stock's front
+  // left top corner (mill) or from the face (lathe); mm stock is converted. zone() gives
+  // [kind, want]: "cut" cells must end at want within 0.01 in, "keep" cells must stay as
+  // stock, and cells within M of an edge are skipped, since the model works in cells.
+  const M = 0.05;
+  const capsule = (x, y, ax, ay, bx, by) => {
+    const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(x - ax - dx * t, y - ay - dy * t);
+  };
+  // Signed distance to a rectangle with round corners: below 0 is inside.
+  const rrect = (x, y, x0, y0, x1, y1, r) => Math.hypot(Math.max(x0 + r - x, 0, x - (x1 - r)), Math.max(y0 + r - y, 0, y - (y1 - r))) - r;
+  const zoneBy = (d, want) => (d < -M ? ["cut", want] : d > M ? ["keep", 0] : ["skip"]);
+  const PLATE = { w: 4, d: 3, h: 1, tool: 0.5 }, BAR = { dia: 2, len: 3 };
+  const CHALLENGES = [
+    { id: "face", type: "mill", stock: PLATE, title: "Face the top",
+      brief: "Take 0.05 in off the whole top face. Step over less than the cutter's width so no ridges are left, and run past every edge.",
+      zone: () => ["cut", -0.05] },
+    { id: "pocket", type: "mill", stock: PLATE, title: "Rectangular pocket",
+      brief: "Cut a pocket 0.25 in deep from X1 to X3 and Y1 to Y2. The corners can keep the cutter's 1/4 in radius. Leave the rest of the top alone.",
+      zone: (x, y) => zoneBy(rrect(x, y, 1, 1, 3, 2, 0.25), -0.25) },
+    { id: "slot", type: "mill", stock: PLATE, title: "Slot",
+      brief: "Cut a slot 0.2 in deep along Y1.5, with round ends centred at X0.75 and X3.25. It's as wide as the 1/2 in cutter, so one pass does it.",
+      zone: (x, y) => zoneBy(capsule(x, y, 0.75, 1.5, 3.25, 1.5) - 0.25, -0.2) },
+    { id: "holes", type: "mill", stock: PLATE, title: "Three holes",
+      brief: "Make three holes 0.3 in deep at X1, X2 and X3 on Y1.5. A drilling cycle does it in one block per hole. The simulator cuts each one at the cutter diameter on the stock card.",
+      zone: (x, y) => zoneBy(Math.min(...[1, 2, 3].map((c) => Math.hypot(x - c, y - 1.5))) - 0.25, -0.3) },
+    { id: "step", type: "mill", stock: PLATE, title: "Step",
+      brief: "Take the front 1 in of the plate (Y0 to Y1) down 0.5 in, the full width. Leave the back alone.",
+      zone: (x, y) => zoneBy(y - 1, -0.5) },
+    { id: "lface", type: "lathe", stock: BAR, title: "Face the end",
+      brief: "Face 0.1 in off the end of the bar, all the way to the centre. The face is at Z0.",
+      zone: (z) => (z > -0.08 ? ["cut", 0] : z < -0.12 ? ["keep", 0] : ["skip"]) },
+    { id: "lturn", type: "lathe", stock: BAR, title: "Turn a diameter",
+      brief: "Turn the bar to 1.5 in diameter for 1 in back from the face. Leave the rest at 2 in.",
+      zone: (z) => zoneBy(-1 - z, 0.75) },
+    { id: "lstep", type: "lathe", stock: BAR, title: "Two steps",
+      brief: "Turn 1.5 in diameter for 1.5 in back from the face, then 1.0 in diameter for the first 0.75 in.",
+      zone: (z) => (z > -0.75 + M ? ["cut", 0.5] : z < -0.75 - M && z > -1.5 + M ? ["cut", 0.75] : z < -1.5 - M ? ["keep", 0] : ["skip"]) },
+  ];
+  function checkChallenge(ch, cut, cfg) {
+    const f = cfg.units === "inch" ? 1 : 25.4, tol = 0.01 * f, b = cut.b;
+    let need = 0, ok = 0, gouge = 0;
+    const bad = new Uint8Array(cut.mill ? cut.nx * cut.ny : cut.N);
+    if (cut.mill) {
+      for (let j = 0; j < cut.ny; j++) for (let i = 0; i < cut.nx; i++) {
+        const k = j * cut.nx + i, z = cut.h[k];
+        const [kind, want] = ch.zone(((i + 0.5) * cut.dx) / f, ((j + 0.5) * cut.dy) / f);
+        if (kind === "cut") { need++; if (Math.abs(z - want * f) <= tol) ok++; else { bad[k] = 1; if (z < want * f) gouge++; } }
+        else if (kind === "keep" && z < -tol) { bad[k] = 1; gouge++; }
+      }
+    } else {
+      for (let i = 0; i < cut.N; i++) {
+        const r = cut.r[i], [kind, want] = ch.zone((b.z0 + (i + 0.5) * cut.dz) / f);
+        if (kind === "cut") { need++; if (Math.abs(r - want * f) <= tol) ok++; else { bad[i] = 1; if (r < want * f) gouge++; } }
+        else if (kind === "keep" && r < b.r - tol) { bad[i] = 1; gouge++; }
+      }
+    }
+    return { pass: need > 0 && ok === need && !gouge, pct: need ? Math.floor((100 * ok) / need) : 0, gouge, bad };
+  }
+  function starter(ch, d) {
+    const tail = ch.type === "mill" ? "G00 Z1. M09\nM05\nM30" : "G00 X3. M09\nZ2.\nM05\nM30";
+    const name = ch.title.toUpperCase();
+    if (ch.type === "mill") return `%\nO3001 (${name})\nG20 G17 G40 G49 G80 G90 G94\nT1 M06 (1/2 IN END MILL)\nG54 G00 X-0.5 Y-0.5 S3000 M03\nG43 H01 Z1. M08\n(YOUR MOVES HERE)\n\n${tail}\n%`;
+    if (d === "linuxcnc") return `%\n(${name})\nG7 G18 G20 G40 G90 G95\nT1 M06 G43 (OD TURNING TOOL)\nG96 D3000 S500 M03\nG00 X2.1 Z0.1 M08\n(YOUR MOVES HERE)\n\n${tail}\n%`;
+    const C = d === "fanuc-c", B = d === "fanuc-b";
+    const safe = C ? "G18 G70 G40 G54 G80 G90 G97 G95" : B ? "G18 G20 G40 G54 G80 G90 G97 G95" : "G18 G20 G40 G54 G80 G97 G99";
+    return `%\nO3001 (${name})\n${safe}\nT0101 (OD TURNING TOOL)\n${B || C ? "G92" : "G50"} S3000\nG96 S500 M03\nG00 X2.1 Z0.1 M08\n(YOUR MOVES HERE)\n\n${tail}\n%`;
+  }
+
+  // ---------- line explainer ----------
+  const GW = {
+    RAPID: "rapid move, as fast as the machine goes, not for cutting", LINE: "straight-line cut at the F feed rate", CW: "clockwise arc", CCW: "counterclockwise arc",
+    DWELL: "pause for a time", XY: "arcs in the XY plane", ZX: "arcs in the ZX plane", YZ: "arcs in the YZ plane",
+    HOME: "go to machine home, through the point given", MACH: "this block's positions are machine coordinates",
+    COMP0: "cutter compensation off", COMPL: "cutter compensation, tool to the left of the path", COMPR: "cutter compensation, tool to the right of the path",
+    CANCEL: "cancel the canned cycle", WCS: "use this work offset (work zero)", INCH: "program in inches", MM: "program in millimetres",
+    TLO: "tool length offset on (H number)", TLO0: "tool length offset off", ABS: "positions are absolute, from work zero", INC: "moves are incremental, from where the tool is",
+    PERMIN: "feed per minute", PERREV: "feed per revolution", RETINIT: "drilling cycles go back up to the starting Z", RETR: "drilling cycles go back up to R only",
+    SETCOORD: "set coordinates. On lathes, with S, it caps the spindle speed", CSS: "constant surface speed: S is surface speed and the RPM follows the diameter", RPM: "S is spindle RPM",
+    THREAD: "single threading pass", FINISH: "finishing cycle over a contour", ROUGH: "rough turning cycle", ROUGHF: "rough facing cycle", PATTERN: "pattern repeating cycle",
+    PECKF: "peck drilling on the face", GROOVE: "grooving cycle", THREADM: "multi-pass threading cycle", OD: "single turning pass cycle", THREADC: "single threading cycle", FACEC: "single facing pass cycle",
+    RETNOOP: "cycle return mode (it changes nothing here)", DIAM: "X is a diameter", RADIUS: "X is a radius", NOSIM: "a code this simulator doesn't run",
+  };
+  const MW = { 0: "program stop", 1: "optional stop, only if the operator switched it on", 2: "end of program", 3: "spindle on, clockwise", 4: "spindle on, counterclockwise",
+    5: "spindle stop", 6: "tool change to the T number", 8: "coolant on", 9: "coolant off", 30: "end of program and rewind", 98: "call a subprogram (P is its number)", 99: "return from a subprogram" };
+  function letterWord(L, cfg, ctx = {}) {
+    if (ctx.lcyc && "UWRPQDK".includes(L)) return "a value for this cycle. What it sets depends on the cycle and the control";
+    if (ctx.cyc && L === "R") return "the R plane, where the cycle starts feeding";
+    if (ctx.cyc && L === "Z") return "the bottom of the hole";
+    if (ctx.arc && L === "R") return "arc radius";
+    const lathe = cfg.machine === "lathe", d = cfg.dialect, inc = d === "fanuc-a" || d === "haas";
+    const uw = (ax) => (lathe ? (inc ? `incremental ${ax} move. Inside G71, G72 and G76 it sets a cycle value instead` : d === "linuxcnc" ? "an extra axis" : "a cycle value. This control uses G91 for incremental moves") : "an extra axis or a cycle value, depending on the control");
+    return ({
+      X: lathe ? (d === "linuxcnc" ? "X position: a diameter under G7, a radius under G8" : "X position, as a diameter") : "X position",
+      Y: "Y position", Z: "Z position. In a drilling cycle, the bottom of the hole", U: uw("X"), W: uw("Z"),
+      I: "arc centre, X distance from the start point", J: "arc centre, Y distance from the start point", K: "arc centre, Z distance from the start point. Some cycles use K for other things",
+      R: "arc radius, or the R plane a drilling cycle feeds from", F: "feed rate", S: "spindle speed: RPM, or surface speed under G96",
+      T: lathe ? "tool number, with the offset number on most lathes" : "tool number", H: "tool length offset number",
+      D: lathe && d === "linuxcnc" ? "with G96, the top spindle speed" : "cutter compensation offset number, or a cycle value",
+      P: "dwell time, subprogram number, or a cycle's first block, depending on the code", Q: "peck depth, or a cycle's last block",
+      N: "line number. It's a label, it doesn't move anything", O: "program number", L: "repeat count, on some controls",
+    })[L] || "a letter this simulator doesn't read";
+  }
+  function explain(raw, cfg) {
+    const t = raw.trim();
+    if (!t) return "";
+    if (t === "%") return "Start or end of the program file.";
+    const notes = [...raw.matchAll(/\(([^)]*)\)/g)].map((m) => m[1].trim()).filter(Boolean);
+    const b = parseLine(raw);
+    if (!b) return notes.length ? `Comment: ${esc(notes.join(" "))}` : "";
+    if (b.err) return esc(b.err);
+    const G = gmap(cfg.machine, cfg.dialect), out = [];
+    if (b.skip) out.push(`<b class="mono">/</b> skipped when block delete is on`);
+    for (const g of b.g) {
+      const fn = G[g.n], name = "G" + g.n.padStart(2, "0");
+      out.push(`<b class="mono">${name}</b> ${fn ? esc(fn[0] === "CYC" ? CYCLE_NAMES[g.n] + " cycle" : GW[fn[0]] || fn[0]) : "not a code this machine type knows"}`);
+    }
+    for (const m of b.m) out.push(`<b class="mono">M${String(m).padStart(2, "0")}</b> ${esc(MW[m] || "a machine-specific code. Check the machine's manual")}`);
+    const fns = b.g.map((g) => G[g.n]?.[0]);
+    const ctx = { cyc: fns.includes("CYC"), arc: fns.includes("CW") || fns.includes("CCW"), lcyc: fns.some((f) => ["ROUGH", "ROUGHF", "PATTERN", "FINISH", "THREADM", "GROOVE", "PECKF"].includes(f)) };
+    for (const [L, v] of Object.entries(b.w)) out.push(`<b class="mono">${L}${v}</b> ${esc(letterWord(L, cfg, ctx))}`);
+    if (notes.length) out.push(`Comment: ${esc(notes.join(" "))}`);
+    return out.join(" · ");
+  }
+
   function run(src, cfg) {
     const mill = cfg.machine === "mill", D = cfg.dialect;
     const G = gmap(cfg.machine, D);
@@ -141,13 +379,10 @@
     });
     // cv: program units -> stock units
     const cv = () => (st.progInch === stockInch ? 1 : st.progInch ? 25.4 : 1 / 25.4);
-    const inside = (p) => {
-      const e = 1e-4;
-      // The cutter's side reaches its radius past the programmed point.
-      const r = mill ? (cfg.stock.tool || 0) / 2 : 0;
-      if (mill) return p[0] > box.x0 - r + e && p[0] < box.x1 + r - e && p[1] > box.y0 - r + e && p[1] < box.y1 + r - e && p[2] < -e && p[2] > box.z0 + e;
-      return p[0] < -e && p[0] > box.z0 + e && Math.abs(p[1]) < box.r - e;
-    };
+    // Material still there. The cutter's side reaches its radius past the programmed point.
+    const cut = makeCut(cfg);
+    let rapidLen = 0;
+    const inside = (p) => cut.solid(p);
     const P = (pos) => (mill ? [pos.x, pos.y, pos.z] : [pos.z, pos.x]);
     const rpmAt = (r) => {
       if (!st.css) return st.S;
@@ -170,7 +405,7 @@
             const t = i / 24, p = a.map((v, k) => v + (z[k] - v) * t);
             if (inside(p)) {
               seg.crash = p;
-              say("crash", cur.line, "Rapid move into the stock. At full rapid speed this is a crash. Feed into material with G1 instead. (Codelingo doesn't track material already cut away, so a rapid through a finished pocket is flagged too.)");
+              say("crash", cur.line, "Rapid move into the stock. At full rapid speed this is a crash. Feed into material with G1 instead.");
               stopped = true; break;
             }
           }
@@ -187,6 +422,8 @@
         }
       }
       segs.push(ghost ? { ...seg, type: "contour" } : seg);
+      if (!ghost && CARVES[type]) cut.stamp(pts);
+      if (!ghost && type === "rapid") for (let i = 1; i < pts.length; i++) rapidLen += Math.hypot(...pts[i].map((v, k) => v - pts[i - 1][k]));
     }
     function moveTo(type, to, opts) {
       const a = P(st.pos); Object.assign(st.pos, to); const z = P(st.pos);
@@ -587,7 +824,7 @@
       if (!st.set.feed) ms.push(`feed mode, so Codelingo assumes per ${mill ? "minute" : "revolution"}`);
       if (ms.length) say("info", l, `The program never sets ${ms.join(", and ")}. A real control keeps whatever mode was last active.`);
     }
-    return { segs, snaps, issues, holes, time, ended, stopped, final: { ...st, pos: { ...st.pos } } };
+    return { segs, snaps, issues, holes, time, ended, stopped, cut, rapidLen, final: { ...st, pos: { ...st.pos } } };
   }
 
   // ---------- samples (written for Codelingo) ----------
@@ -1413,6 +1650,10 @@ M30
     P.machineId ||= "generic-" + P.machine;
     const cur = () => P.machines.find((m) => m.id === P.machineId) || null;
     let result = null, stepAt = -1, anim = 0, preview = null;
+    // cutCur is the cut model at block cutN of cutRes, carved forward as playback moves on.
+    let cutRes = null, cutN = -1, cutSeg = 0, cutCur = null, shownCut = null, lastMesh = 0, speed = 1, chMsg = "", chBad = null, offC = null;
+    P.saved ||= [];
+    P.parts ||= {};
     const k = () => (P.units === "inch" ? 1 : 0.1);
     const toEng = (p, cfg) => (cfg.machine === "mill" ? [p[0] * kOf(cfg), p[2] * kOf(cfg), -p[1] * kOf(cfg)] : [p[0] * kOf(cfg), p[1] * kOf(cfg), 0]);
     const kOf = (cfg) => (cfg.units === "inch" ? 1 : 0.1);
@@ -1440,7 +1681,12 @@ M30
         Object.assign(tool, { shape: "box", x: p.z * kk, y: p.x * kk + sz * 0.7071, z: 0, sx: sz, sy: sz, sz: sz, rx: 0, ry: 0, rz: 45 });
       }
       const m = cur();
-      eng.setProps(m && cfg === P && m.type === cfg.machine ? [...(m.frame ? frameProps(cfg, m, toolPos || homeOf(cfg)) : []), ...(m.model && eng.geoms[m.model.id] ? [modelProp(cfg, m)] : [])] : []);
+      const props = m && cfg === P && m.type === cfg.machine ? [...(m.frame ? frameProps(cfg, m, toolPos || homeOf(cfg)) : []), ...(m.model && eng.geoms[m.model.id] ? [modelProp(cfg, m)] : [])] : [];
+      // Once something is cut, the cut model stands in for the plain stock block.
+      const showCut = !!(shownCut && shownCut.cfg === cfg && eng.geoms["cnc-cut"]);
+      stock.hide3d = showCut;
+      if (showCut) props.push({ shape: "mesh", mesh: "cnc-cut", color: "#b9c0c7" });
+      eng.setProps(props);
       eng.need = true;
     }
     const COLORS = { feed: "#2f86cf", rapid: "#db4453", drill: "#44a61c", thread: "#2f86cf", contour: "#2f86cf" };
@@ -1458,11 +1704,81 @@ M30
       }
       return out;
     }
-    function show(res, cfg, n) {
+    function cutAt(res, cfg, n) {
+      if (res !== cutRes || n < cutN || !cutCur) { cutRes = res; cutCur = makeCut(cfg); cutSeg = 0; }
+      const segs = res.segs;
+      while (cutSeg < segs.length && segs[cutSeg].si <= n) { const sg = segs[cutSeg++]; if (CARVES[sg.type]) cutCur.stamp(sg.pts); }
+      cutN = n;
+      return cutCur;
+    }
+    // quick: called many times a second, so the 3D cut mesh is rebuilt at most every 120 ms.
+    function show(res, cfg, n, quick) {
       eng.setOverlays(overlaysUpTo(res, cfg, n));
-      const sn = res.snaps[Math.min(n, res.snaps.length - 1)];
+      const i = Math.min(n, res.snaps.length - 1), sn = res.snaps[i];
+      const c = cutAt(res, cfg, n), now = performance.now();
+      if (!quick || now - lastMesh > 120) { lastMesh = now; shownCut = { cut: c, cfg }; eng.geoms["cnc-cut"] = cutMesh(c, kOf(cfg)); }
       syncScene(cfg, sn ? sn.pos : undefined);
-      readout(res, cfg, sn);
+      drawCut(c, cfg, res === result && i === res.snaps.length - 1 ? chBad : null);
+      readout(res, cfg, sn, c, i);
+      const sc = $('[data-p="scrub"]');
+      if (res === result) { sc.disabled = false; sc.max = Math.max(0, res.snaps.length - 1); sc.value = Math.max(0, i); }
+    }
+    function rapidTo(res, i) {
+      if (!res._rap) {
+        const a = new Float64Array(res.snaps.length + 1);
+        for (const sg of res.segs) if (sg.type === "rapid") {
+          let l = 0; for (let k = 1; k < sg.pts.length; k++) l += Math.hypot(...sg.pts[k].map((v, j) => v - sg.pts[k - 1][j]));
+          a[Math.min(sg.si, res.snaps.length)] += l;
+        }
+        for (let k = 1; k < a.length; k++) a[k] += a[k - 1];
+        res._rap = a;
+      }
+      return res._rap[Math.max(0, i)];
+    }
+    // The cut view: a top-view depth map on a mill, the turned profile on a lathe. bad marks
+    // the cells a part challenge found wrong.
+    function drawCut(c, cfg, bad) {
+      const cv = $(".cnc-cutview"), note = $(".cnc-cutnote");
+      if (!c) { cv.hidden = true; note.textContent = ""; return; }
+      cv.hidden = false;
+      const W = Math.max(200, cv.clientWidth || 320), dpr = devicePixelRatio || 1;
+      const H = c.mill ? Math.round(Math.min(240, Math.max(90, (W * c.ny) / c.nx))) : 130;
+      if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+      cv.style.height = H + "px";
+      const g = cv.getContext("2d");
+      g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+      const u = cfg.units === "inch" ? "in" : "mm", top = [185, 192, 199], low = [36, 66, 104], red = [219, 68, 83];
+      if (c.mill) {
+        const { nx, ny, h } = c; let deep = 0;
+        offC ||= document.createElement("canvas");
+        offC.width = nx; offC.height = ny;
+        const og = offC.getContext("2d"), img = og.createImageData(nx, ny), d = img.data;
+        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+          const k = j * nx + i, z = h[k], t = Math.min(1, -z / c.depth);
+          if (z < deep) deep = z;
+          const col = bad && bad[k] ? red : top.map((v, q) => v + (low[q] - v) * t), o = ((ny - 1 - j) * nx + i) * 4;
+          d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = 255;
+        }
+        og.putImageData(img, 0, 0);
+        const sc = Math.min(W / nx, H / ny), w = nx * sc, hh = ny * sc;
+        g.imageSmoothingEnabled = false;
+        g.drawImage(offC, (W - w) / 2, (H - hh) / 2, w, hh);
+        note.textContent = deep < 0 ? `Top view of the cut, front edge at the bottom. Darker is deeper. Deepest: ${fmt(-deep, 3)} ${u}.` : "Top view of the stock. Nothing is cut yet.";
+      } else {
+        const { N, r, b } = c, sx = W / N, mid = H / 2, sy = (H / 2 - 6) / b.r;
+        let min = b.r;
+        g.fillStyle = "rgba(185,192,199,0.3)"; g.fillRect(0, mid - b.r * sy, W, 2 * b.r * sy);
+        for (let i = 0; i < N; i++) {
+          const y = r[i] * sy, off = bad && bad[i];
+          if (r[i] < min) min = r[i];
+          g.fillStyle = off ? "rgb(219,68,83)" : "rgb(120,128,138)";
+          g.fillRect(i * sx, mid - y, sx + 0.6, 2 * y);
+          if (off) g.fillRect(i * sx, mid - b.r * sy - 4, sx + 0.6, 4);
+        }
+        g.strokeStyle = "rgba(0,0,0,0.35)"; g.setLineDash([6, 4]);
+        g.beginPath(); g.moveTo(0, mid + 0.5); g.lineTo(W, mid + 0.5); g.stroke(); g.setLineDash([]);
+        note.textContent = min < b.r - 1e-6 ? `Side view of the part, face (Z0) on the right. Smallest diameter: ${fmt(2 * min, 3)} ${u}.` : "Side view of the bar. Nothing is cut yet.";
+      }
     }
 
     wrap.innerHTML = `
@@ -1476,6 +1792,7 @@ M30
         <p class="t-small cnc-dnote" hidden></p>
         <div class="cnc-row cnc-stock"></div>
         <label class="eng-field">Program<textarea class="eng-script mono cnc-prog" rows="12" spellcheck="false" data-c="program"></textarea></label>
+        <p class="cnc-explain t-small" aria-live="polite"></p>
         <label class="cnc-check t-small"><input type="checkbox" data-c="blockDelete"> Block delete on (skip lines that start with /)</label>
         <div class="cnc-row">
           <button type="button" class="gd-btn gd-btn--sm" data-a="run"><span class="gd-btn__label">Run</span></button>
@@ -1483,11 +1800,36 @@ M30
           <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-a="reset"><span class="gd-btn__label">Reset</span></button>
           <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-a="sample"><span class="gd-btn__label">Load sample</span></button>
         </div>
+        <div class="cnc-row">
+          <label class="eng-field cnc-scrub">Block<input type="range" min="0" max="0" value="0" step="1" data-p="scrub" disabled></label>
+          <label class="eng-field">Speed<select data-p="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+          <label class="eng-field"><span class="cnc-rlab">Rapid rate</span><input type="number" step="any" min="0" placeholder="not timed" data-p="rapid"></label>
+        </div>
         <p class="cnc-read mono t-small" aria-live="polite"></p>
+        <canvas class="cnc-cutview" hidden></canvas>
+        <p class="t-small cnc-cutnote"></p>
         <ul class="cnc-issues"></ul>
+        <details class="cnc-lib">
+          <summary class="t-small">Saved programs<span class="cnc-libcount"></span></summary>
+          <div class="cnc-row">
+            <label class="eng-field">Name<input type="text" maxlength="60" placeholder="From the program comment" data-lib="name"></label>
+            <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-a="lsave"><span class="gd-btn__label">Save</span></button>
+          </div>
+          <div class="cnc-row">
+            <label class="eng-field">Saved<select data-lib="pick"></select></label>
+            <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-a="lload"><span class="gd-btn__label">Load</span></button>
+            <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-a="ldel"><span class="gd-btn__label">Remove</span></button>
+          </div>
+          <div class="cnc-row">
+            <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-a="export"><span class="gd-btn__label">Export .nc</span></button>
+            <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-a="import"><span class="gd-btn__label">Open a file</span></button>
+            <input type="file" accept=".nc,.ngc,.tap,.gcode,.cnc,.txt" hidden data-lib="file">
+          </div>
+        </details>
       </div></section>
       <section class="gd-card cnc-card"><div class="gd-card__body cnc-mach"></div></section>
       <section class="gd-card cnc-card"><div class="gd-card__body cnc-lessons"></div></section>
+      <section class="gd-card cnc-card"><div class="gd-card__body cnc-ch"></div></section>
       <section class="gd-card cnc-card"><div class="gd-card__body">
         <h2 class="gd-card__title t-heading">Speeds and feeds</h2>
         <div class="cnc-row">
@@ -1507,7 +1849,7 @@ M30
     const panes = [...wrap.children].map((card) => { const d = document.createElement("div"); d.appendChild(card); return d; });
     if (eng.addTab) {
       eng.holdTab = true;
-      [["cnc", "Simulator"], ["cncmach", "Machine"], ["cnclessons", "Lessons"], ["cncfeeds", "Feeds"]].forEach(([id, label], i) => eng.addTab(id, label, panes[i], i === 0));
+      [["cnc", "Simulator"], ["cncmach", "Machine"], ["cnclessons", "Lessons"], ["cncparts", "Parts"], ["cncfeeds", "Feeds"]].forEach(([id, label], i) => eng.addTab(id, label, panes[i], i === 0));
     } else { wrap.className = "cnc-kit"; panes.forEach((d) => wrap.appendChild(d)); guide.after(wrap); }
     const $ = (s) => { for (const d of panes) { const e = d.querySelector(s); if (e) return e; } return null; };
     const on = (ev, fn) => panes.forEach((d) => d.addEventListener(ev, fn));
@@ -1530,16 +1872,22 @@ M30
         ? f("w", "Width X", s.w) + f("d", "Depth Y", s.d) + f("h", "Height Z", s.h) + `<label class="eng-field">Zero<select data-s="zero"><option value="corner" ${s.zero === "corner" ? "selected" : ""}>Front left corner</option><option value="center" ${s.zero === "center" ? "selected" : ""}>Centre</option></select></label>` + f("tool", "Cutter dia", s.tool)
         : f("dia", "Stock dia", s.dia) + f("len", "Length", s.len);
       if (prog.value !== P.program) prog.value = P.program;
+      $(".cnc-rlab").textContent = `Rapid rate (${u}/min)`;
+      $('[data-p="rapid"]').value = P.rapid || "";
+      renderLib();
     }
     function save() { eng.dirty(true, "cnc"); }
 
-    function readout(res, cfg, sn) {
+    function readout(res, cfg, sn, c, i) {
       const el = $(".cnc-read");
       if (!res || !sn) { el.textContent = preview ? "Showing a lesson program. Press Run to go back to yours." : "Press Run to simulate the program."; return; }
       const mill = cfg.machine === "mill", p = sn.pos;
       const pos = mill ? `X${fmt(p.x)} Y${fmt(p.y)} Z${fmt(p.z)}` : `X${fmt(p.x * 2)} (dia) Z${fmt(p.z)}`;
-      const t = sn.t, mm = Math.floor(t), ss = ((t - mm) * 60).toFixed(1).padStart(4, "0");
-      el.textContent = `${preview ? "Lesson program. " : ""}Line ${sn.line}   ${pos}   F${sn.F} S${isFinite(sn.S) ? Math.round(sn.S) : "max"}${sn.css ? " (CSS)" : ""}   ${mm}:${ss} feed time, rapids not timed`;
+      const rt = cfg === P && P.rapid > 0 ? rapidTo(res, i ?? 0) / P.rapid : null;
+      const t = sn.t + (rt || 0), mm = Math.floor(t), ss = ((t - mm) * 60).toFixed(1).padStart(4, "0");
+      const vol = c ? c.removed() : 0;
+      const cut = vol > 1e-9 ? `   removed ${cfg.units === "inch" ? vol.toFixed(3) + " in³" : (vol / 1000).toFixed(2) + " cm³"}` : "";
+      el.textContent = `${preview ? "Lesson program. " : ""}Line ${sn.line}   ${pos}   F${sn.F} S${isFinite(sn.S) ? Math.round(sn.S) : "max"}${sn.css ? " (CSS)" : ""}   ${mm}:${ss} ${rt != null ? "with rapids" : "feed time, rapids not timed"}${cut}`;
     }
     function renderIssues(res) {
       const L = { error: "Error", crash: "Crash", warn: "Warning", info: "Note" };
@@ -1551,10 +1899,17 @@ M30
       const lines = prog.value.split("\n"); let a = 0;
       for (let i = 0; i < n - 1 && i < lines.length; i++) a += lines[i].length + 1;
       prog.focus(); prog.setSelectionRange(a, a + (lines[n - 1] || "").length);
+      explainLine(n);
     }
+    function explainLine(n) {
+      const h = explain(prog.value.split("\n")[n - 1] ?? "", preview || P);
+      $(".cnc-explain").innerHTML = h ? `<span class="mono">Line ${n}</span> ${h}` : "";
+    }
+    const caretLine = () => prog.value.slice(0, prog.selectionStart).split("\n").length;
+    ["keyup", "click", "focus"].forEach((ev) => prog.addEventListener(ev, () => explainLine(caretLine())));
     function simulate() {
       if (eng.playing) eng.stop();
-      preview = null;
+      preview = null; chBad = null;
       result = run(P.program, P);
       const m = cur();
       if (m && m.type === P.machine) result.issues.push(...machineIssues(result, P, m, P.program));
@@ -1566,13 +1921,15 @@ M30
       const res = simulate(), n = res.snaps.length;
       if (!n) { show(res, P, 0); eng.dirty(true, "cnc"); return; }
       if (res.stopped) sfx("wrong"); else sfx("tap");
-      if (reduced()) { stepAt = n - 1; show(res, P, stepAt); save(); return; }
-      const dur = Math.min(8000, Math.max(3000, n * 150)), t0 = performance.now();
+      if (reduced()) { stepAt = n - 1; finished(res); show(res, P, stepAt); save(); return; }
+      const dur = Math.min(8000, Math.max(3000, n * 150)) / speed, t0 = performance.now();
+      let last = -2;
       const tick = (now) => {
         if (!host.isConnected) return;
         const f = Math.min(1, (now - t0) / dur);
         stepAt = Math.min(n - 1, Math.floor(f * n));
-        show(res, P, stepAt);
+        if (f >= 1) finished(res);
+        if (stepAt !== last || f >= 1) { last = stepAt; show(res, P, stepAt, f < 1); }
         if (f < 1) anim = requestAnimationFrame(tick); else save();
       };
       anim = requestAnimationFrame(tick);
@@ -1582,12 +1939,15 @@ M30
       if (!result || preview) { simulate(); stepAt = -1; }
       if (stepAt >= result.snaps.length - 1) { sfx("unselect"); return; }
       stepAt++;
+      if (stepAt === result.snaps.length - 1) finished(result);
       show(result, P, stepAt);
       selectLine(result.snaps[stepAt].line);
       sfx("tap");
     }
     function reset() {
       cancelAnimationFrame(anim); stepAt = -1; preview = null; result = null;
+      shownCut = null; cutRes = null; cutCur = null; chBad = null; drawCut(null);
+      const sc = $('[data-p="scrub"]'); sc.disabled = true; sc.max = 0; sc.value = 0;
       eng.setOverlays([]); syncScene(); readout(); renderIssues(null);
     }
 
@@ -1598,27 +1958,126 @@ M30
       else if (a === "step") step();
       else if (a === "reset") { reset(); sfx("unselect"); }
       else if (a === "sample") { P.program = sample(P.machine, P.dialect); if (P.machine === "mill" && P.units === "inch") Object.assign(P.stock, { w: 4, d: 3, h: 1, zero: "corner" }); if (P.machine === "lathe" && P.units === "inch") Object.assign(P.stock, { dia: 2, len: 3 }); renderControls(); reset(); save(); sfx("select"); if (P.units !== "inch") showNote("The samples are written in inches (G20), so they draw at the right size on mm stock too, converted."); }
+      else if (a === "lsave") libSave();
+      else if (a === "lload") libLoad();
+      else if (a === "ldel") libDel();
+      else if (a === "export") libExport();
+      else if (a === "import") $('[data-lib="file"]').click();
+      else if (a === "chal") startChallenge(b.dataset.ch);
+      else if (a === "chstop") { P.challenge = null; chMsg = ""; chBad = null; renderChallenges(); save(); sfx("unselect"); }
       else if (b.dataset.line) { selectLine(+b.dataset.line); }
       else if (b.dataset.unit) openLesson(b.dataset.unit);
     });
     function showNote(t) { const r = $(".cnc-read"); r.textContent = t; }
     on("change", (ev) => {
       const t = ev.target;
-      if (t.dataset.c === "mach") { useMachine(t.value); sfx("select"); }
+      if (t.dataset.p === "speed") speed = +t.value || 1;
+      else if (t.dataset.p === "rapid") { const v = parseFloat(t.value); P.rapid = v > 0 && isFinite(v) ? v : 0; save(); if (result && stepAt >= 0) show(result, P, stepAt); }
+      else if (t.dataset.p === "scrub") { if (result) show(result, P, stepAt); }
+      else if (t.dataset.lib === "file") libImport(t);
+      else if (t.dataset.c === "mach") { useMachine(t.value); sfx("select"); }
       else if (t.dataset.c === "dialect") { P.dialect = t.value; if (cur()) cur().dialect = t.value; renderControls(); result = null; save(); sfx("select"); }
       else if (t.dataset.m) machField(t);
       else if (t.dataset.c === "units") {
         const f = t.value === "mm" ? 25.4 : 1 / 25.4; P.units = t.value;
         for (const key of Object.keys(P.stock)) if (typeof P.stock[key] === "number") P.stock[key] = +(P.stock[key] * f).toFixed(3);
+        if (P.rapid) P.rapid = +(P.rapid * f).toFixed(1);
         renderControls(); reset(); save();
       } else if (t.dataset.c === "blockDelete") { P.blockDelete = t.checked; save(); }
-      else if (t.dataset.s) { const v = t.dataset.s === "zero" ? t.value : parseFloat(t.value); if (t.dataset.s === "zero" || (v > 0 && isFinite(v))) { P.stock[t.dataset.s] = v; syncScene(); save(); } }
+      else if (t.dataset.s) { const v = t.dataset.s === "zero" ? t.value : parseFloat(t.value); if (t.dataset.s === "zero" || (v > 0 && isFinite(v))) { P.stock[t.dataset.s] = v; shownCut = null; result = null; drawCut(null); syncScene(); save(); } }
       else if (t.dataset.f) calc();
     });
     on("input", (ev) => {
       if (ev.target === prog) { P.program = prog.value; result = null; clearTimeout(prog._t); prog._t = setTimeout(save, 600); }
       else if (ev.target.dataset.f) calc();
+      else if (ev.target.dataset.p === "scrub" && result) {
+        cancelAnimationFrame(anim);
+        stepAt = +ev.target.value;
+        show(result, P, stepAt, true);
+        const sn = result.snaps[stepAt]; if (sn) explainLine(sn.line);
+      }
     });
+
+    // ---------- saved programs ----------
+    function renderLib() {
+      const sel = $('[data-lib="pick"]'), has = P.saved.length > 0;
+      sel.innerHTML = has ? P.saved.map((x, i) => `<option value="${i}">${esc(x.name)} (${x.machine})</option>`).join("") : `<option value="">Nothing saved yet</option>`;
+      sel.disabled = !has; $('[data-a="lload"]').disabled = !has; $('[data-a="ldel"]').disabled = !has;
+      $(".cnc-libcount").textContent = has ? ` (${P.saved.length})` : "";
+    }
+    const progName = (src) => { const m = src.match(/^\s*O\d+\s*\(([^)]+)\)/m) || src.match(/\(([^)]+)\)/); return m ? m[1].trim().slice(0, 60) : ""; };
+    function stash(name) {
+      const item = { name, machine: P.machine, dialect: P.dialect, program: P.program }, at = P.saved.findIndex((x) => x.name === name);
+      if (at >= 0) P.saved[at] = item; else P.saved.unshift(item);
+      if (P.saved.length > 50) P.saved.length = 50;
+      renderLib(); save();
+    }
+    function libSave() {
+      if (!P.program.trim()) return showNote("There's no program to save yet.");
+      const inp = $('[data-lib="name"]'), name = inp.value.trim() || progName(P.program) || `Program ${P.saved.length + 1}`;
+      stash(name); inp.value = ""; showNote(`Saved as "${name}".`); sfx("select");
+    }
+    function libLoad() {
+      const x = P.saved[+$('[data-lib="pick"]').value]; if (!x) return;
+      if (x.machine !== P.machine) useMachine("generic-" + x.machine);
+      if (DIALECTS[P.machine].some((d) => d.id === x.dialect)) P.dialect = x.dialect;
+      P.program = x.program; renderControls(); reset(); save(); showNote(`Loaded "${x.name}". Press Run.`); sfx("select");
+    }
+    function libDel() {
+      const i = +$('[data-lib="pick"]').value, x = P.saved[i]; if (!x) return;
+      P.saved.splice(i, 1); renderLib(); save(); showNote(`Removed "${x.name}" from the list.`); sfx("unselect");
+    }
+    function libExport() {
+      if (!P.program.trim()) return showNote("There's no program to export yet.");
+      const a = document.createElement("a"), url = URL.createObjectURL(new Blob([P.program], { type: "text/plain" }));
+      a.href = url; a.download = (slug(progName(P.program)) || "program") + ".nc"; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    function libImport(inp) {
+      const f = inp.files && inp.files[0]; inp.value = ""; if (!f) return;
+      if (f.size > 2e6) return showNote("That file is over 2 MB, which is more than the simulator takes.");
+      f.text().then((t) => { P.program = t.replace(/\r\n?/g, "\n"); stash(f.name.replace(/\.[^.]+$/, "")); renderControls(); reset(); save(); showNote(`Opened ${f.name}. Press Run.`); sfx("select"); });
+    }
+
+    // ---------- part challenges ----------
+    function renderChallenges() {
+      const on = CHALLENGES.find((c) => c.id === P.challenge), u = P.units === "inch" ? "" : " Sizes are in inches. On mm stock they're converted.";
+      $(".cnc-ch").innerHTML = `<h2 class="gd-card__title t-heading">Make this part</h2>
+        <p class="t-small">Start one and the stock is set up for you. Write the moves, press Run, and the simulator checks what's left against the drawing.${u}</p>
+        <p class="t-small">${CHALLENGES.filter((c) => P.parts[c.id]).length} of ${CHALLENGES.length} made.</p>
+        <ul class="cnc-chlist">${CHALLENGES.map((c) => `<li class="cnc-chal${on === c ? " is-on" : ""}">
+          <div class="cnc-row"><strong>${esc(c.title)}</strong> <span class="gd-chip">${c.type}</span>${P.parts[c.id] ? ` <span class="gd-chip">Made</span>` : ""}</div>
+          <p class="t-small">${esc(c.brief)}</p>
+          ${on === c ? `<p class="t-small mono cnc-chres" aria-live="polite">${esc(chMsg || "Set up. Write the program in the Simulator tab, then press Run.")}</p>` : ""}
+          <div class="cnc-row"><button type="button" class="gd-btn gd-btn--sm${on === c ? " gd-btn--secondary" : ""}" data-a="chal" data-ch="${c.id}"><span class="gd-btn__label">${on === c ? "Start over" : "Start"}</span></button>
+          ${on === c ? `<button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-a="chstop"><span class="gd-btn__label">Stop</span></button>` : ""}</div></li>`).join("")}</ul>`;
+    }
+    function startChallenge(id) {
+      const ch = CHALLENGES.find((c) => c.id === id); if (!ch) return;
+      // Keep whatever was in the editor, so starting a part never loses work.
+      if (P.program.trim() && !P.saved.some((x) => x.program === P.program)) stash(`Before "${ch.title}"`);
+      if (P.machine !== ch.type) useMachine("generic-" + ch.type);
+      const f = P.units === "inch" ? 1 : 25.4, st = ch.stock;
+      P.stock = ch.type === "mill" ? { w: st.w * f, d: st.d * f, h: st.h * f, tool: +(st.tool * f).toFixed(2), zero: "corner" } : { dia: st.dia * f, len: st.len * f };
+      P.challenge = id; chMsg = ""; chBad = null;
+      P.program = starter(ch, P.dialect);
+      renderControls(); reset(); save(); renderChallenges();
+      eng.showTab?.("cnc");
+      showNote(`"${ch.title}" is set up. Write the moves where the program says, then press Run.`);
+      sfx("select");
+    }
+    function finished(res) {
+      const ch = CHALLENGES.find((c) => c.id === P.challenge);
+      if (!ch || preview || res !== result) return;
+      if (ch.type !== P.machine) { chMsg = `This part needs a ${ch.type}. Press Start over to set it up again.`; return renderChallenges(); }
+      const r = checkChallenge(ch, res.cut, P), tol = P.units === "inch" ? "0.01 in" : "0.25 mm";
+      chBad = r.pass ? null : r.bad;
+      if (r.pass) {
+        chMsg = `Made it. Every checked spot is within ${tol} of the drawing.`;
+        if (!P.parts[ch.id]) { P.parts[ch.id] = Date.now(); sfx("complete"); save(); }
+      } else chMsg = `${r.pct}% of the area that should be cut is right, within ${tol}.${r.gouge ? ` ${r.gouge} spot${r.gouge === 1 ? " is" : "s are"} cut too deep or where the drawing has no cut.` : ""}${res.stopped ? " The program stopped early." : ""} Red on the cut view shows where.`;
+      renderChallenges();
+    }
 
     function calc() {
       const g = (n) => parseFloat($(`[data-f="${n}"]`).value);
@@ -1885,11 +2344,13 @@ M30
       const n = res.snaps.length - 1;
       eng.setOverlays(overlaysUpTo(res, cfg, Math.max(0, n)));
       const sn = res.snaps[n];
+      shownCut = { cut: res.cut, cfg }; eng.geoms["cnc-cut"] = cutMesh(res.cut, kOf(cfg));
       syncScene(cfg, sn ? sn.pos : undefined);
-      readout(res, cfg, sn);
+      drawCut(res.cut, cfg);
+      readout(res, cfg, sn, res.cut, n);
     }
 
-    renderControls(); calc(); renderLessons(); renderMachine();
+    renderControls(); calc(); renderLessons(); renderMachine(); renderChallenges();
     syncScene();
     eng.holdTab = false;
     for (const m of P.machines) if (m.model) loadGeom(m.model.id).then((ok) => { if (ok && cur() === m) { syncScene(); renderMachine(); } });
@@ -1906,6 +2367,6 @@ M30
     unitsFor,
     trackUnits,
     normCode,
-    _test: { run, sample, normCode, unitsFor, ROLES },
+    _test: { run, sample, normCode, unitsFor, ROLES, makeCut, cutMesh, checkChallenge, CHALLENGES, starter, explain },
   };
 })();

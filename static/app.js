@@ -636,8 +636,16 @@
     if (L.cur && L.cur.kind === "parsons") L.cur.bank = shuffleLines(L.cur.lines);
   }
 
+  // Each start draws new values (numbers, words, list items) and one of a few extra
+  // questions, so a replay gives new examples of the same idea. Ids stay the same, so
+  // review history carries over. If the fetch fails, the copy already loaded is used.
   async function startLesson(u) {
-    const unit = A.course.units[u];
+    let unit = A.course.units[u];
+    try {
+      const v = 1 + Math.floor(Math.random() * 2 ** 31);
+      const c = await api(`/api/course?lang=${encodeURIComponent(A.course.lang.id)}&v=${v}`);
+      if (c?.units?.[u]) unit = c.units[u];
+    } catch {}
     startSession("lesson", unit.exercises, u);
   }
   // "Start here": what code is and how lessons work, in the course's own language. It costs

@@ -29,11 +29,12 @@ const BUILTIN: &str = include_str!("languages.json");
 const ENGINE_JS: &str = include_str!("../static/engine.js");
 const CNC_JS: &str = include_str!("../static/cnc.js");
 const MECH_JS: &str = include_str!("../static/mech.js");
+const SOFTWARE_JS: &str = include_str!("../static/software.js");
 const LEARN_JS: &str = include_str!("../static/learn.js");
 const I18N_JS: &str = include_str!("../static/i18n.js");
 mod packs;
-/// Fields whose engine kit has role tracks (see trackUnits in cnc.js and mech.js).
-const KIT_FIELDS: [&str; 2] = ["cnc", "mech"];
+/// Fields whose engine kit has role tracks (see trackUnits in cnc.js, mech.js and software.js).
+const KIT_FIELDS: [&str; 3] = ["cnc", "mech", "software"];
 const CATALOG: &str = include_str!("../static/catalog.json");
 const THREE_MODULE: &str = include_str!("../static/vendor/three.module.js");
 const THREE_CORE: &str = include_str!("../static/vendor/three.core.js");
@@ -309,12 +310,12 @@ impl App {
     /// A short interleaved review: due items first, then the shakiest ones.
     fn review(&self, lang: &str) -> Vec<Exercise> {
         let Some(spec) = self.spec(lang) else { return vec![] };
-        let units = build(spec, &self.langs);
+        let mut rng = Rng::new();
+        let units = build(spec, &self.langs, (rng.next() * 1e15) as u64 | 1);
         let t = now();
         let pool: Vec<&Exercise> = units.iter().flat_map(|u| u.exercises.iter()).filter(|e| e.kind != "learn").collect();
         let seen: Vec<(&Exercise, &Card)> =
             pool.iter().filter_map(|e| self.progress.cards.get(&e.id).map(|c| (*e, c))).collect();
-        let mut rng = Rng::new();
         // Due cards come first: the most overdue dozen, eight of them at random.
         let mut due: Vec<&(&Exercise, &Card)> = seen.iter().filter(|(_, c)| c.due <= t).collect();
         due.sort_by_key(|(_, c)| c.due);
@@ -731,6 +732,7 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
         (Method::Get, "/engine.js") => reply(req, 200, "text/javascript; charset=utf-8", ENGINE_JS.into()),
         (Method::Get, "/cnc.js") => reply(req, 200, "text/javascript; charset=utf-8", CNC_JS.into()),
         (Method::Get, "/mech.js") => reply(req, 200, "text/javascript; charset=utf-8", MECH_JS.into()),
+        (Method::Get, "/software.js") => reply(req, 200, "text/javascript; charset=utf-8", SOFTWARE_JS.into()),
         (Method::Get, "/learn.js") => reply(req, 200, "text/javascript; charset=utf-8", LEARN_JS.into()),
         (Method::Get, "/i18n.js") => reply(req, 200, "text/javascript; charset=utf-8", I18N_JS.into()),
         (Method::Get, "/catalog.json") => reply(req, 200, "application/json", CATALOG.into()),
@@ -784,7 +786,9 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
             let id = q.get("lang").cloned().unwrap_or_default();
             match a.spec(&id) {
                 Some(spec) => {
-                    let units = build(spec, &a.langs);
+                    // ?v= picks the values for this playthrough; 0 or none is the original lesson.
+                    let seed = q.get("v").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+                    let units = build(spec, &a.langs, seed);
                     let done = a.progress.courses.get(&id).map(|c| c.done.clone()).unwrap_or_default();
                     json_reply(req, json!({ "lang": spec, "units": units, "done": done }));
                 }

@@ -135,8 +135,8 @@ impl LangSpec {
     fn idx(&self, i: u32) -> String {
         self.list_index.replace("$I", &(i + self.index_base).to_string())
     }
-    fn list(&self) -> String {
-        self.list_decl.replace("$V", "4, 7, 9")
+    fn list_of(&self, v: &[i64]) -> String {
+        self.list_decl.replace("$V", &v.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", "))
     }
     fn len(&self) -> String {
         self.p(&self.list_len)
@@ -242,13 +242,35 @@ impl<'a> Builder<'a> {
         mono: bool,
     ) {
         let id = self.id();
+        self.choice_at(id, prompt, code, correct, wrong, explain, mono);
+    }
+
+    /// One extra question per unit, picked from a few shapes each time. Each shape has
+    /// its own id, so its review history stays with it.
+    #[allow(clippy::too_many_arguments)]
+    fn extra(&mut self, k: usize, prompt: &str, code: Option<Vec<String>>, correct: &str, wrong: Vec<String>, explain: String, mono: bool) {
+        let id = format!("{}:{}:x{}", self.l.id, self.unit, k);
+        self.choice_at(id, prompt, code, correct, wrong, explain, mono);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn choice_at(
+        &mut self,
+        id: String,
+        prompt: &str,
+        code: Option<Vec<String>>,
+        correct: &str,
+        wrong: Vec<String>,
+        explain: String,
+        mono: bool,
+    ) {
         let mut opts = vec![correct.to_string()];
         for w in wrong {
             if w != correct && !opts.contains(&w) && opts.len() < 4 {
                 opts.push(w);
             }
         }
-        shuffle(&mut opts, &id);
+        shuffle(&mut opts, &format!("{id}{correct}"));
         let answer = opts.iter().position(|o| o == correct).unwrap_or(0);
         let mut e = self.blank(id, "choice", prompt);
         e.code = code.map(|c| c.join("\n"));
@@ -302,11 +324,37 @@ fn s(v: &[&str]) -> Vec<String> {
     v.iter().map(|x| x.to_string()).collect()
 }
 
-pub fn build(l: &LangSpec, all: &[LangSpec]) -> Vec<Unit> {
+/// Picks the values for one playthrough. Seed 0 always takes the first choice, which is
+/// the original lesson, so placement and old links see the same questions as before.
+struct Pick(u64);
+impl Pick {
+    fn new(seed: u64) -> Self {
+        Pick(seed)
+    }
+    fn n(&mut self, len: usize) -> usize {
+        if self.0 == 0 || len < 2 {
+            return 0;
+        }
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % len as u64) as usize
+    }
+    fn of<T: Clone>(&mut self, v: &[T]) -> T {
+        v[self.n(v.len())].clone()
+    }
+}
+
+/// Builds the seven units. `seed` 0 gives the original lesson; any other seed gives new
+/// values (numbers, words, list items, loop counts) and a different extra question per
+/// unit, so replaying a lesson gives new examples of the same idea.
+pub fn build(l: &LangSpec, all: &[LangSpec], seed: u64) -> Vec<Unit> {
     let n = &l.name;
+    let mut r = Pick::new(seed);
     let mut units = Vec::new();
     for (ui, (title, desc)) in UNIT_TITLES.iter().enumerate() {
         let mut b = Builder { l, all, unit: ui, out: Vec::new() };
+        let x = r.n(3);
         match ui {
             0 => {
                 b.learn(
@@ -315,213 +363,450 @@ pub fn build(l: &LangSpec, all: &[LangSpec]) -> Vec<Unit> {
                     "Hello, world!",
                     format!("Text inside quotes is a string. Printing it shows it exactly as written. {}", l.note),
                 );
-                b.choice("What does this print?", Some(vec![l.p(&q("Hi there"))]), "Hi there",
-                    s(&["\"Hi there\"", "Nothing", "An error"]),
+                let t = r.of(&["Hi there", "See you soon", "Nice work", "Good luck", "Let's go"]);
+                b.choice("What does this print?", Some(vec![l.p(&q(t))]), t,
+                    vec![q(t), "Nothing".into(), "An error".into()],
                     "The quotes mark where the string starts and ends. They are not printed.".into(), true);
-                b.type_out(vec![l.p(&q("Good morning"))], "Good morning",
-                    "Only the text between the quotes is printed, never the quotes.".into());
-                b.choice(&format!("Which line prints `Ready` in {}?", n), None, &l.p(&q("Ready")),
-                    b.others(|o| o.p(&q("Ready"))),
+                let t = r.of(&["Good morning", "Well done", "Keep going", "Almost there", "Have fun"]);
+                b.type_out(vec![l.p(&q(t))], t, "Only the text between the quotes is printed, never the quotes.".into());
+                let w = r.of(&["Ready", "Start", "Done", "Go"]);
+                b.choice(&format!("Which line prints `{w}` in {n}?"), None, &l.p(&q(w)),
+                    b.others(|o| o.p(&q(w))),
                     format!("In {} you print with {}. The others are other languages.", n, l.p("…")), true);
-                b.parsons("Put the lines in order so it prints 1, then 2, then 3.",
-                    vec![l.p("1"), l.p("2"), l.p("3")],
+                let (a, c, d) = r.of(&[("1", "2", "3"), ("7", "8", "9"), ("10", "20", "30"), ("5", "4", "3")]);
+                b.parsons(&format!("Put the lines in order so it prints {a}, then {c}, then {d}."),
+                    vec![l.p(a), l.p(c), l.p(d)],
                     "Programs run from top to bottom, one line at a time.".into());
+                let note = r.of(&["remember to water the plants", "fix this later", "this part shows the score", "written on Monday"]);
+                let joke = if note.contains("plants") { "Waters the plants" } else { "Runs it twice" };
                 b.choice("What does the computer do with this line?",
-                    Some(vec![format!("{} remember to water the plants", l.comment)]),
+                    Some(vec![format!("{} {}", l.comment, note)]),
                     "Skips it. It's a note for humans",
-                    s(&["Prints it", "Shows an error", "Waters the plants"]),
+                    s(&["Prints it", "Shows an error", joke]),
                     format!("Lines that start with {} are comments. The computer ignores them.", l.comment), false);
-                b.choice("What does this print?", Some(vec![l.p("2 + 3")]), "5",
-                    s(&["2 + 3", "23", "\"5\""]),
-                    "Without quotes, 2 + 3 is math, so the result 5 is printed.".into(), true);
-                b.write("Write a line that prints `I can code`", vec![], l.p_text("I can code"), vec![],
+                let (a, c) = r.of(&[(2, 3), (4, 5), (6, 1), (3, 8)]);
+                b.choice("What does this print?", Some(vec![l.p(&format!("{a} + {c}"))]), &(a + c).to_string(),
+                    vec![format!("{a} + {c}"), format!("{a}{c}"), q(&(a + c).to_string())],
+                    format!("Without quotes, {a} + {c} is math, so the result {} is printed.", a + c), true);
+                let t = r.of(&["I can code", "Hello again", "Code is fun", "Level up"]);
+                b.write(&format!("Write a line that prints `{t}`"), vec![], l.p_text(t), vec![],
                     format!("Printing in {} looks like `{}`. Text goes inside double quotes.", n, l.p("…")),
                     "Put the text in quotes, inside the print.".into());
+                match x {
+                    0 => {
+                        let (a, c) = r.of(&[(5, 5), (2, 8), (9, 1)]);
+                        b.extra(0, "What does this print?", Some(vec![l.p(&q(&format!("{a} + {c}")))]), &format!("{a} + {c}"),
+                            vec![(a + c).to_string(), q(&format!("{a} + {c}")), "An error".into()],
+                            "The quotes make it text, so it's printed exactly as written. Nothing is worked out.".into(), true);
+                    }
+                    1 => {
+                        let (a, c) = r.of(&[("Up", "Down"), ("Left", "Right"), ("One", "Two")]);
+                        b.extra(1, "What does this print?", Some(vec![l.p(&q(a)), l.p(&q(c))]), &format!("{a}\n{c}"),
+                            vec![format!("{c}\n{a}"), a.into(), c.into()],
+                            format!("Lines run top to bottom, so {a} comes first, then {c} on the next line."), true);
+                    }
+                    _ => {
+                        let w = r.of(&["note", "todo", "check"]);
+                        b.extra(2, "Which line is a comment?", None, &format!("{} {}", l.comment, w),
+                            vec![l.p(&q(w)), q(w), w.to_string()],
+                            format!("In {} a comment starts with {}. The computer skips it.", n, l.comment), true);
+                    }
+                }
             }
             1 => {
+                let (nm, v) = r.of(&[("score", 10), ("coins", 25), ("speed", 7)]);
                 b.learn("A box with a name",
-                    vec![l.decl("score", "10"), l.p("score")], "10",
-                    "A variable is a named box that holds a value. score holds 10, and printing score shows what is inside.".into());
-                b.choice("What does this print?", Some(vec![l.decl("x", "3"), l.p("x")]), "3",
-                    s(&["x", "\"x\"", "Nothing"]),
-                    "With no quotes, x means the variable, not the letter. It holds 3.".into(), true);
-                b.type_out(vec![l.decl("level", "3"), l.p("level * 10")], "30",
-                    "level holds 3, and 3 * 10 is 30.".into());
+                    vec![l.decl(nm, &v.to_string()), l.p(nm)], &v.to_string(),
+                    format!("A variable is a named box that holds a value. {nm} holds {v}, and printing {nm} shows what is inside."));
+                let (nm, v) = r.of(&[("x", 3), ("y", 8), ("n", 12)]);
+                b.choice("What does this print?", Some(vec![l.decl(nm, &v.to_string()), l.p(nm)]), &v.to_string(),
+                    vec![nm.into(), q(nm), "Nothing".into()],
+                    format!("With no quotes, {nm} means the variable, not the letter. It holds {v}."), true);
+                let (nm, v, m) = r.of(&[("level", 3, 10), ("boxes", 4, 5), ("days", 7, 2)]);
+                b.type_out(vec![l.decl(nm, &v.to_string()), l.p(&format!("{nm} * {m}"))], &(v * m).to_string(),
+                    format!("{nm} holds {v}, and {v} * {m} is {}.", v * m));
+                let (a, c) = r.of(&[(3, 2), (5, 4), (10, 1), (6, 3)]);
                 b.choice("What does this print?",
-                    Some(vec![l.decl_mut("x", "3"), l.assign("x", "x + 2"), l.p("x")]), "5",
-                    s(&["3", "x + 2", "32"]),
-                    "The right side is worked out first (3 + 2), then the result goes back into x.".into(), true);
-                b.choice("Which line creates a variable age that holds 12?", None, &l.decl("age", "12"),
-                    b.others(|o| o.decl("age", "12")),
+                    Some(vec![l.decl_mut("x", &a.to_string()), l.assign("x", &format!("x + {c}")), l.p("x")]), &(a + c).to_string(),
+                    vec![a.to_string(), format!("x + {c}"), format!("{a}{c}")],
+                    format!("The right side is worked out first ({a} + {c}), then the result goes back into x."), true);
+                let (nm, v) = r.of(&[("age", "12"), ("year", "2024"), ("size", "5")]);
+                b.choice(&format!("Which line creates a variable {nm} that holds {v}?"), None, &l.decl(nm, v),
+                    b.others(|o| o.decl(nm, v)),
                     format!("In {} a variable is created with {}.", n, l.decl("name", "value")), true);
-                b.parsons("Arrange the lines so it prints 5.",
-                    vec![l.decl_mut("total", "0"), l.assign("total", "total + 5"), l.p("total")],
+                let k = r.of(&[5, 9, 3]);
+                b.parsons(&format!("Arrange the lines so it prints {k}."),
+                    vec![l.decl_mut("total", "0"), l.assign("total", &format!("total + {k}")), l.p("total")],
                     "A variable has to exist before you can change it or print it.".into());
-                b.choice("x is set to 3, then x is set to 8. What does x hold now?", None, "8",
-                    s(&["3", "11", "Both 3 and 8"]),
+                let (a, c) = r.of(&[(3, 8), (1, 6), (9, 4)]);
+                b.choice(&format!("x is set to {a}, then x is set to {c}. What does x hold now?"), None, &c.to_string(),
+                    vec![a.to_string(), (a + c).to_string(), format!("Both {a} and {c}")],
                     "A variable holds one value at a time. The newest value replaces the old one.".into(), false);
-                b.write("Create a variable called `lives` that holds 3", vec![], vec![l.decl("lives", "3"), l.decl_mut("lives", "3")],
-                    vec![l.p("lives")],
+                let (nm, v) = r.of(&[("lives", "3"), ("gold", "50"), ("power", "9")]);
+                b.write(&format!("Create a variable called `{nm}` that holds {v}"), vec![], vec![l.decl(nm, v), l.decl_mut(nm, v)],
+                    vec![l.p(nm)],
                     format!("A variable in {} looks like `{}`", n, l.decl("name", "value")),
                     "The name goes on the left, the value on the right.".into());
+                let v = r.of(&[4, 6, 11]);
+                match x {
+                    0 => b.extra(0, "What does this print?", Some(vec![l.decl("a", &v.to_string()), l.decl("b", "a"), l.p("b")]), &v.to_string(),
+                        s(&["a", "b", "Nothing"]),
+                        format!("b is given whatever a holds, which is {v}."), true),
+                    1 => b.extra(1, "What does this print?",
+                        Some(vec![l.decl_mut("x", &v.to_string()), l.assign("x", "x * 2"), l.p("x")]), &(v * 2).to_string(),
+                        vec![v.to_string(), "x * 2".into(), format!("{v}2")],
+                        format!("x * 2 is worked out with the old x ({v}), and the result {} goes back into x.", v * 2), true),
+                    _ => b.extra(2, "What does this print?",
+                        Some(vec![l.decl_mut("x", &(v + 10).to_string()), l.assign("x", &format!("x - {v}")), l.p("x")]), "10",
+                        vec![(v + 10).to_string(), v.to_string(), format!("x - {v}")],
+                        format!("x starts at {}, and taking away {v} leaves 10.", v + 10), true),
+                }
             }
             2 => {
-                b.learn("Code can do math", vec![l.p("7 * 6")], "42",
+                let (a, c) = r.of(&[(7, 6), (8, 5), (9, 4)]);
+                b.learn("Code can do math", vec![l.p(&format!("{a} * {c}"))], &(a * c).to_string(),
                     "* multiplies, / divides, + adds and - subtracts, just like a calculator.".into());
-                b.choice("What does this print?", Some(vec![l.p("2 + 3 * 4")]), "14",
-                    s(&["20", "234", "24"]),
-                    "Multiplication happens before addition: 3 * 4 = 12, then 2 + 12 = 14.".into(), true);
-                b.type_out(vec![l.p("(2 + 3) * 4")], "20",
-                    "Brackets go first: 2 + 3 is 5, then 5 * 4 is 20.".into());
+                let (a, c, d) = r.of(&[(2, 3, 4), (1, 5, 2), (3, 2, 6)]);
+                b.choice("What does this print?", Some(vec![l.p(&format!("{a} + {c} * {d}"))]), &(a + c * d).to_string(),
+                    vec![((a + c) * d).to_string(), format!("{a}{c}{d}"), (a * c + d).to_string()],
+                    format!("Multiplication happens before addition: {c} * {d} = {}, then {a} + {} = {}.", c * d, c * d, a + c * d), true);
+                let (a, c, d) = r.of(&[(2, 3, 4), (1, 4, 3), (5, 1, 2)]);
+                b.type_out(vec![l.p(&format!("({a} + {c}) * {d}"))], &((a + c) * d).to_string(),
+                    format!("Brackets go first: {a} + {c} is {}, then {} * {d} is {}.", a + c, a + c, (a + c) * d));
+                // Odd numbers over 2, so the whole and exact answers always differ. A language
+                // whose rule is unclear keeps the original 7 / 2.
                 let whole = l.int_div.trim() == "3";
-                b.choice("What does this print?", Some(vec![l.p("7 / 2")]), l.int_div.trim(),
-                    if whole { s(&["3.5", "4", "3 r1"]) } else { s(&["3", "4", "3 r1"]) },
+                let known = whole || l.int_div.trim() == "3.5";
+                let a: i64 = if known { r.of(&[7, 9, 5, 11]) } else { 7 };
+                let (ans, other) = if !known {
+                    (l.int_div.trim().to_string(), "3".to_string())
+                } else if whole {
+                    ((a / 2).to_string(), format!("{}.5", a / 2))
+                } else {
+                    (format!("{}.5", a / 2), (a / 2).to_string())
+                };
+                b.choice("What does this print?", Some(vec![l.p(&format!("{a} / 2"))]), &ans,
+                    vec![other, (a / 2 + 1).to_string(), format!("{} r1", a / 2)],
                     if whole {
-                        format!("In {}, dividing two whole numbers drops the remainder, so 7 / 2 gives 3.", n)
+                        format!("In {n}, dividing two whole numbers drops the remainder, so {a} / 2 gives {}.", a / 2)
                     } else {
-                        format!("In {}, dividing gives the exact answer, decimals included: 3.5.", n)
+                        format!("In {n}, dividing gives the exact answer, decimals included: {ans}.")
                     }, true);
-                b.choice("What does this print?", Some(vec![l.p("10 % 3")]), "1",
-                    s(&["3", "0", "3.33"]),
-                    "% gives the remainder: 10 divided by 3 is 3, with 1 left over.".into(), true);
-                b.choice("Fill the blank so it prints 12.",
-                    Some(vec![l.decl("price", "4"), l.decl("qty", "3"), l.p("price ___ qty")]), "*",
-                    s(&["+", "-", "/"]), "4 * 3 = 12.".into(), true);
-                b.parsons("Arrange the lines so it prints 10.",
-                    vec![l.decl("a", "2"), l.decl("b", "a * 5"), l.p("b")],
+                let (a, c) = r.of(&[(10, 3), (17, 5), (9, 4), (14, 4)]);
+                b.choice("What does this print?", Some(vec![l.p(&format!("{a} % {c}"))]), &(a % c).to_string(),
+                    vec![(a / c).to_string(), "0".into(), c.to_string(), format!("{:.2}", a as f64 / c as f64)],
+                    format!("% gives the remainder: {a} divided by {c} is {}, with {} left over.", a / c, a % c), true);
+                let (pr, qt) = r.of(&[(4, 3), (5, 6), (8, 3)]);
+                b.choice(&format!("Fill the blank so it prints {}.", pr * qt),
+                    Some(vec![l.decl("price", &pr.to_string()), l.decl("qty", &qt.to_string()), l.p("price ___ qty")]), "*",
+                    s(&["+", "-", "/"]), format!("{pr} * {qt} = {}.", pr * qt), true);
+                let (a, m) = r.of(&[(2, 5), (3, 4), (6, 2)]);
+                b.parsons(&format!("Arrange the lines so it prints {}.", a * m),
+                    vec![l.decl("a", &a.to_string()), l.decl("b", &format!("a * {m}")), l.p("b")],
                     "b is built from a, so a has to come first.".into());
-                b.write("Write a line that prints 6 times 7", vec![], vec![l.p("6 * 7"), l.p("7 * 6")], vec![],
+                let (a, c) = r.of(&[(6, 7), (4, 9), (8, 3)]);
+                b.write(&format!("Write a line that prints {a} times {c}"), vec![],
+                    vec![l.p(&format!("{a} * {c}")), l.p(&format!("{c} * {a}"))], vec![],
                     format!("`*` multiplies. Printing looks like `{}`", l.p("…")),
-                    "No quotes this time: you want the answer, not the text 6 * 7.".into());
+                    format!("No quotes this time: you want the answer, not the text {a} * {c}."));
+                match x {
+                    0 => {
+                        let (a, c, d) = r.of(&[(20, 3, 4), (15, 2, 5), (30, 4, 6)]);
+                        b.extra(0, "What does this print?", Some(vec![l.p(&format!("{a} - {c} * {d}"))]), &(a - c * d).to_string(),
+                            vec![((a - c) * d).to_string(), (a - c - d).to_string(), format!("{a}{c}{d}")],
+                            format!("* goes before -: {c} * {d} = {}, then {a} - {} = {}.", c * d, c * d, a - c * d), true);
+                    }
+                    1 => {
+                        let v = r.of(&[7, 12, 9]);
+                        b.extra(1, "What does this print?", Some(vec![l.decl("n", &v.to_string()), l.p("n % 2")]), &(v % 2).to_string(),
+                            vec![(1 - v % 2).to_string(), "2".into(), (v / 2).to_string()],
+                            format!("n % 2 is the remainder after dividing by 2: 0 for even numbers, 1 for odd. {v} is {}.", if v % 2 == 0 { "even" } else { "odd" }), true);
+                    }
+                    _ => {
+                        let v = r.of(&[6, 9, 12]);
+                        b.extra(2, "What does this print?", Some(vec![l.decl("side", &v.to_string()), l.p("side * side")]), &(v * v).to_string(),
+                            vec![(v * 2).to_string(), "side * side".into(), format!("{v}{v}")],
+                            format!("side * side is {v} * {v}, which is {}.", v * v), true);
+                    }
+                }
             }
             3 => {
-                let mut code = vec![l.decl("temp", "30")];
+                let t = r.of(&[30, 28, 35]);
+                let mut code = vec![l.decl("temp", &t.to_string())];
                 code.extend(l.if_block("temp > 25", vec![l.p(&q("Hot"))], vec![l.p(&q("Cool"))]));
                 b.learn("Making a decision", code, "Hot",
                     "if checks a condition. When it is true, the first block runs. Otherwise the else block runs.".into());
-                let mut code = vec![l.decl("temp", "18")];
+                let t = r.of(&[18, 12, 20]);
+                let mut code = vec![l.decl("temp", &t.to_string())];
                 code.extend(l.if_block("temp > 25", vec![l.p(&q("Hot"))], vec![l.p(&q("Cool"))]));
                 b.choice("What does this print?", Some(code), "Cool",
                     s(&["Hot", "Hot and Cool", "Nothing"]),
-                    "18 > 25 is false, so the else block runs.".into(), true);
-                let mut code = vec![l.decl("age", "15")];
+                    format!("{t} > 25 is false, so the else block runs."), true);
+                let age = r.of(&[15, 21, 12, 30]);
+                let adult = age >= 18;
+                let mut code = vec![l.decl("age", &age.to_string())];
                 code.extend(l.if_block("age >= 18", vec![l.p(&q("Adult"))], vec![l.p(&q("Teen"))]));
-                b.type_out(code, "Teen", "15 >= 18 is false, so the else block runs.".into());
-                let mut code = vec![l.decl("n", "5")];
-                code.extend(l.if_block("n == 5", vec![l.p(&q("five"))], vec![]));
-                b.choice("What does this print?", Some(code), "five",
-                    s(&["Nothing", "n == 5", "An error"]),
-                    "== asks whether two values are equal. 5 equals 5, so the block runs.".into(), true);
+                b.type_out(code, if adult { "Adult" } else { "Teen" },
+                    if adult { format!("{age} >= 18 is true, so the first block runs.") } else { format!("{age} >= 18 is false, so the else block runs.") });
+                let (v, w) = r.of(&[(5, "five"), (7, "seven"), (3, "three")]);
+                let mut code = vec![l.decl("n", &v.to_string())];
+                code.extend(l.if_block(&format!("n == {v}"), vec![l.p(&q(w))], vec![]));
+                b.choice("What does this print?", Some(code), w,
+                    vec!["Nothing".into(), format!("n == {v}"), "An error".into()],
+                    format!("== asks whether two values are equal. {v} equals {v}, so the block runs."), true);
                 b.choice("Which symbol asks whether two values are equal?", None, "==",
                     s(&["=", "=>", "+="]),
                     "A single = puts a value into a variable. == compares two values.".into(), true);
-                let mut lines = vec![l.decl("x", "4")];
+                let v = r.of(&[4, 9, 1]);
+                let mut lines = vec![l.decl("x", &v.to_string())];
                 lines.extend(l.if_block("x > 0", vec![l.p(&q("positive"))], vec![l.p(&q("not positive"))]));
                 b.parsons("Arrange the lines to print positive when x is above 0.", lines,
                     "The condition comes first, then the block it controls, then the else block.".into());
-                b.choice("x holds 10. Is x > 10 true or false?", None, "False", s(&["True"]),
-                    "10 is not greater than 10, they are equal. x >= 10 would be true.".into(), false);
+                let (v, t) = r.of(&[(10, 10), (12, 10), (7, 10), (5, 5)]);
+                let yes = v > t;
+                b.choice(&format!("x holds {v}. Is x > {t} true or false?"), None, if yes { "True" } else { "False" },
+                    s(&[if yes { "False" } else { "True" }]),
+                    if v == t { format!("{v} is not greater than {t}, they are equal. x >= {t} would be true.") }
+                    else if yes { format!("{v} is more than {t}, so it's true.") }
+                    else { format!("{v} is less than {t}, so it's false.") }, false);
+                let (lim, val) = r.of(&[(100, 150), (50, 80), (10, 25)]);
                 let mut answers = Vec::new();
-                for c in ["n > 100", "100 < n"] {
-                    answers.push(l.if_open.replace("$C", c));
+                for c in [format!("n > {lim}"), format!("{lim} < n")] {
+                    answers.push(l.if_open.replace("$C", &c));
                     if !l.if_open.contains("($C)") {
                         answers.push(l.if_open.replace("$C", &format!("({})", c)));
                     }
                 }
                 let mut after = l.indented(vec![l.p(&q("Big"))]);
                 l.close(&mut after);
-                b.write("Write the if line so `Big` prints when `n` is more than 100", vec![l.decl("n", "150")], answers, after,
+                b.write(&format!("Write the if line so `Big` prints when `n` is more than {lim}"), vec![l.decl("n", &val.to_string())], answers, after,
                     format!("An if line in {} looks like `{}`", n, l.if_open.replace("$C", "condition")),
                     "> means more than. The line ends the way every if line does in this language.".into());
+                match x {
+                    0 => {
+                        let v: i64 = r.of(&[-3, 4, 0]);
+                        let mut code = vec![l.decl("n", &v.to_string())];
+                        code.extend(l.if_block("n < 0", vec![l.p(&q("negative"))], vec![l.p(&q("zero or more"))]));
+                        let neg = v < 0;
+                        b.extra(0, "What does this print?", Some(code), if neg { "negative" } else { "zero or more" },
+                            s(&[if neg { "zero or more" } else { "negative" }, "Nothing", "negative\nzero or more"]),
+                            format!("{v} < 0 is {}, so the {} block runs.", if neg { "true" } else { "false" }, if neg { "first" } else { "else" }), true);
+                    }
+                    1 => {
+                        let (v, t) = r.of(&[(10, 10), (9, 10), (11, 10)]);
+                        let yes = v >= t;
+                        b.extra(1, &format!("x holds {v}. Is x >= {t} true or false?"), None, if yes { "True" } else { "False" },
+                            s(&[if yes { "False" } else { "True" }]),
+                            format!(">= means more than or equal to. {v} >= {t} is {}.", if yes { "true" } else { "false" }), false);
+                    }
+                    _ => {
+                        let v = r.of(&[8, 10, 14]);
+                        let mut code = vec![l.decl("n", &v.to_string())];
+                        code.extend(l.if_block("n <= 10", vec![l.p(&q("small"))], vec![l.p(&q("large"))]));
+                        let yes = v <= 10;
+                        b.extra(2, "What does this print?", Some(code), if yes { "small" } else { "large" },
+                            s(&[if yes { "large" } else { "small" }, "Nothing", "An error"]),
+                            format!("<= means less than or equal to. {v} <= 10 is {}.", if yes { "true" } else { "false" }), true);
+                    }
+                }
             }
             4 => {
-                b.learn("Doing it again", l.for_block(3, vec![l.p("i")]), "0\n1\n2",
-                    "A loop repeats a block. Here i counts 0, 1, 2: three runs, starting at 0.".into());
-                b.choice("What does this print?", Some(l.for_block(3, vec![l.p(&q("hi"))])), "hi\nhi\nhi",
-                    s(&["hi", "hi\nhi", "hihihi"]),
-                    "The block runs once for each count, so hi is printed 3 times.".into(), true);
+                let count = |k: u32| (0..k).map(|i| i.to_string()).collect::<Vec<_>>();
+                let k = r.of(&[3u32, 4, 2]);
+                b.learn("Doing it again", l.for_block(k, vec![l.p("i")]), &count(k).join("\n"),
+                    format!("A loop repeats a block. Here i counts {}: {k} runs, starting at 0.", count(k).join(", ")));
+                let (k, w) = r.of(&[(3u32, "hi"), (2, "yes"), (4, "go")]);
+                let rep = |m: u32| vec![w; m as usize].join("\n");
+                b.choice("What does this print?", Some(l.for_block(k, vec![l.p(&q(w))])), &rep(k),
+                    vec![w.to_string(), rep(k - 1), w.repeat(k as usize), rep(k + 1)],
+                    format!("The block runs once for each count, so {w} is printed {k} times."), true);
+                let (k, add) = r.of(&[(3u32, 5u32), (4, 2), (5, 3)]);
                 let mut code = vec![l.decl_mut("total", "0")];
-                code.extend(l.for_block(3, vec![l.assign("total", "total + 5")]));
+                code.extend(l.for_block(k, vec![l.assign("total", &format!("total + {add}"))]));
                 code.push(l.p("total"));
-                b.type_out(code, "15", "The loop adds 5 three times: 5 + 5 + 5 = 15.".into());
+                b.type_out(code, &(k * add).to_string(),
+                    format!("The loop adds {add} {k} times: {} = {}.", vec![add.to_string(); k as usize].join(" + "), k * add));
+                let k = r.of(&[4u32, 5, 3]);
+                let sum = k * (k - 1) / 2;
                 let mut code = vec![l.decl_mut("total", "0")];
-                code.extend(l.for_block(4, vec![l.assign("total", "total + i")]));
+                code.extend(l.for_block(k, vec![l.assign("total", "total + i")]));
                 code.push(l.p("total"));
-                b.choice("What does this print?", Some(code), "6", s(&["10", "4", "3"]),
-                    "i takes 0, 1, 2 and 3. Adding them up: 0 + 1 + 2 + 3 = 6.".into(), true);
-                b.choice("A loop starts at 0 and stops before 3. Which values does i take?", None, "0, 1, 2",
-                    s(&["1, 2, 3", "0, 1, 2, 3", "3"]),
-                    "It starts at 0 and stops before reaching 3.".into(), false);
-                let mut lines = l.for_block(3, vec![l.p("i")]);
+                b.choice("What does this print?", Some(code), &sum.to_string(),
+                    vec![(sum + k).to_string(), k.to_string(), (k - 1).to_string()],
+                    format!("i takes {}. Adding them up: {} = {sum}.", count(k).join(", "), count(k).join(" + ")), true);
+                let k = r.of(&[3u32, 4, 5]);
+                b.choice(&format!("A loop starts at 0 and stops before {k}. Which values does i take?"), None, &count(k).join(", "),
+                    vec![(1..=k).map(|i| i.to_string()).collect::<Vec<_>>().join(", "), count(k + 1).join(", "), k.to_string()],
+                    format!("It starts at 0 and stops before reaching {k}."), false);
+                let k = r.of(&[3u32, 2]);
+                let mut lines = l.for_block(k, vec![l.p("i")]);
                 lines.push(l.p(&q("done")));
-                b.parsons("Arrange the lines to print 0, 1, 2 and then done.", lines,
+                b.parsons(&format!("Arrange the lines to print {} and then done.", count(k).join(", ")), lines,
                     "done is outside the loop, so it runs once, after the loop finishes.".into());
+                let k = r.of(&[5u32, 4, 6]);
                 let mut after = l.indented(vec![l.p("i")]);
                 l.close(&mut after);
                 let three = l.for_block(3, vec![]);
-                b.write("Write the loop line so this prints 0, 1, 2, 3, 4", vec![], vec![l.for_block(5, vec![])[0].clone()], after,
+                b.write(&format!("Write the loop line so this prints {}", count(k).join(", ")), vec![], vec![l.for_block(k, vec![])[0].clone()], after,
                     format!("This loop runs 3 times: `{}`", three[0]),
-                    "Same shape as the 3-times loop, with the count changed to 5.".into());
+                    format!("Same shape as the 3-times loop, with the count changed to {k}."));
+                match x {
+                    0 => {
+                        let k = r.of(&[3u32, 4, 5]);
+                        let mut code = vec![l.decl_mut("total", "1")];
+                        code.extend(l.for_block(k, vec![l.assign("total", "total * 2")]));
+                        code.push(l.p("total"));
+                        let v = 1u32 << k;
+                        b.extra(0, "What does this print?", Some(code), &v.to_string(),
+                            vec![(2 * k).to_string(), (v / 2).to_string(), (v * 2).to_string()],
+                            format!("total starts at 1 and doubles {k} times: {v}."), true);
+                    }
+                    1 => {
+                        let k = r.of(&[3u32, 4]);
+                        let out: Vec<String> = (0..k).map(|i| (i * 2).to_string()).collect();
+                        b.extra(1, "What does this print?", Some(l.for_block(k, vec![l.p("i * 2")])), &out.join("\n"),
+                            vec![count(k).join("\n"), (1..=k).map(|i| (i * 2).to_string()).collect::<Vec<_>>().join("\n"), "i * 2".into()],
+                            format!("i counts {}, and each one is doubled before it's printed.", count(k).join(", ")), true);
+                    }
+                    _ => {
+                        let k = r.of(&[3u32, 4]);
+                        let out: Vec<String> = (1..=k).map(|i| i.to_string()).collect();
+                        b.extra(2, "What does this print?", Some(l.for_block(k, vec![l.p("i + 1")])), &out.join("\n"),
+                            vec![count(k).join("\n"), (2..=k + 1).map(|i| i.to_string()).collect::<Vec<_>>().join("\n"), "i + 1".into()],
+                            format!("i counts {}, and each print adds 1 to it.", count(k).join(", ")), true);
+                    }
+                }
             }
             5 => {
+                let (a, c) = r.of(&[(2, 3), (4, 4), (1, 6)]);
                 let mut code = l.add_fn_lines();
-                code.push(l.p(&l.call("2", "3")));
-                b.learn("A reusable recipe", code, "5",
-                    "A function is a named recipe. add takes two inputs, a and b, and hands back their sum. Calling it with 2 and 3 gives 5.".into());
+                code.push(l.p(&l.call(&a.to_string(), &c.to_string())));
+                b.learn("A reusable recipe", code, &(a + c).to_string(),
+                    format!("A function is a named recipe. add takes two inputs, a and b, and hands back their sum. Calling it with {a} and {c} gives {}.", a + c));
+                let (a, c) = r.of(&[(10, 4), (12, 5), (30, 3)]);
                 let mut code = l.add_fn_lines();
-                code.push(l.p(&l.call("10", "4")));
-                b.choice("What does this print?", Some(code), "14", s(&["104", "10", "6"]),
-                    "a becomes 10 and b becomes 4, so the function hands back 14.".into(), true);
+                code.push(l.p(&l.call(&a.to_string(), &c.to_string())));
+                b.choice("What does this print?", Some(code), &(a + c).to_string(),
+                    vec![format!("{a}{c}"), a.to_string(), (a - c).to_string()],
+                    format!("a becomes {a} and b becomes {c}, so the function hands back {}.", a + c), true);
+                let (a, c) = r.of(&[(20, 22), (15, 15), (8, 11)]);
                 let mut code = l.add_fn_lines();
-                code.push(l.p(&l.call("20", "22")));
-                b.type_out(code, "42", "a is 20 and b is 22, so add hands back 42.".into());
+                code.push(l.p(&l.call(&a.to_string(), &c.to_string())));
+                b.type_out(code, &(a + c).to_string(), format!("a is {a} and b is {c}, so add hands back {}.", a + c));
                 b.choice("What does returning a value from a function do?", None,
                     "Hands the value back to the code that called it",
                     s(&["Prints the value", "Restarts the program", "Deletes the function"]),
                     "The returned value replaces the call, so you can print it or store it.".into(), false);
+                let (a, c, d) = r.of(&[(1, 2, 3), (2, 2, 2), (5, 1, 4)]);
                 let mut code = l.add_fn_lines();
-                code.push(l.p(&l.call(&l.call("1", "2"), "3")));
-                b.choice("What does this print?", Some(code), "6", s(&["3", "123", "An error"]),
-                    "The inner call runs first: adding 1 and 2 gives 3, then adding 3 and 3 gives 6.".into(), true);
+                code.push(l.p(&l.call(&l.call(&a.to_string(), &c.to_string()), &d.to_string())));
+                b.choice("What does this print?", Some(code), &(a + c + d).to_string(),
+                    vec![d.to_string(), format!("{a}{c}{d}"), "An error".into()],
+                    format!("The inner call runs first: adding {a} and {c} gives {}, then adding {} and {d} gives {}.", a + c, a + c, a + c + d), true);
+                let (a, c) = r.of(&[(2, 3), (5, 5), (7, 1)]);
                 let mut lines = l.add_fn_lines();
-                lines.push(l.p(&l.call("2", "3")));
-                b.parsons("Arrange the lines to define add, then print the sum of 2 and 3.", lines,
+                lines.push(l.p(&l.call(&a.to_string(), &c.to_string())));
+                b.parsons(&format!("Arrange the lines to define add, then print the sum of {a} and {c}."), lines,
                     "A function is defined first, then called.".into());
-                b.write("Use `add` to print the sum of 8 and 9", l.add_fn_lines(),
-                    vec![l.p(&l.call("8", "9")), l.p(&l.call("9", "8"))], vec![],
+                let (a, c) = r.of(&[(8, 9), (6, 7), (11, 4)]);
+                b.write(&format!("Use `add` to print the sum of {a} and {c}"), l.add_fn_lines(),
+                    vec![l.p(&l.call(&a.to_string(), &c.to_string())), l.p(&l.call(&c.to_string(), &a.to_string()))], vec![],
                     format!("Calling it looks like `{}`, and the call goes inside a print.", l.call("a", "b")),
-                    "Call add with 8 and 9, and print what it hands back.".into());
+                    format!("Call add with {a} and {c}, and print what it hands back."));
+                let (a, c) = r.of(&[(2, 3), (4, 1), (6, 2)]);
+                let mut code = l.add_fn_lines();
+                match x {
+                    0 => {
+                        code.push(l.p(&format!("{} * 2", l.call(&a.to_string(), &c.to_string()))));
+                        b.extra(0, "What does this print?", Some(code), &((a + c) * 2).to_string(),
+                            vec![(a + c).to_string(), (a + c * 2).to_string(), format!("{}2", a + c)],
+                            format!("The call hands back {}, then * 2 makes it {}.", a + c, (a + c) * 2), true);
+                    }
+                    1 => {
+                        code.push(l.decl("r", &l.call(&a.to_string(), &c.to_string())));
+                        code.push(l.p("r"));
+                        b.extra(1, "What does this print?", Some(code), &(a + c).to_string(),
+                            vec!["r".into(), format!("{a}{c}"), "Nothing".into()],
+                            format!("The value add hands back, {}, is stored in r, then r is printed.", a + c), true);
+                    }
+                    _ => {
+                        code.push(l.p(&l.call(&a.to_string(), &a.to_string())));
+                        b.extra(2, "What does this print?", Some(code), &(a * 2).to_string(),
+                            vec![a.to_string(), format!("{a}{a}"), "An error".into()],
+                            format!("Both inputs can be the same value: {a} + {a} = {}.", a * 2), true);
+                    }
+                }
             }
             _ => {
+                let v = r.of(&[[4i64, 7, 9], [3, 8, 5], [10, 20, 30], [6, 2, 11]]);
+                let list = l.list_of(&v);
                 let first = if l.index_base == 1 {
-                    format!("Positions in {} start at 1, so {} is the first item, 4.", n, l.idx(0))
+                    format!("Positions in {} start at 1, so {} is the first item, {}.", n, l.idx(0), v[0])
                 } else {
-                    format!("Positions start at 0, so {} is the first item, 4.", l.idx(0))
+                    format!("Positions start at 0, so {} is the first item, {}.", l.idx(0), v[0])
                 };
-                b.learn("Keeping things in order", vec![l.list(), l.p(&l.idx(0))], "4",
+                b.learn("Keeping things in order", vec![list.clone(), l.p(&l.idx(0))], &v[0].to_string(),
                     format!("A list keeps values in order. {}", first));
-                b.choice("What does this print?", Some(vec![l.list(), l.p(&l.idx(1))]), "7",
-                    s(&["4", "9", "An error"]),
+                b.choice("What does this print?", Some(vec![list.clone(), l.p(&l.idx(1))]), &v[1].to_string(),
+                    vec![v[0].to_string(), v[2].to_string(), "An error".into()],
                     format!("{} is the second item. {}", l.idx(1), first), true);
-                b.type_out(vec![l.list(), l.p(&l.idx(2))], "9",
+                b.type_out(vec![list.clone(), l.p(&l.idx(2))], &v[2].to_string(),
                     format!("{} is the third item. {}", l.idx(2), first));
-                b.choice("What does this print?", Some(vec![l.list(), l.len()]), "3",
-                    s(&["2", "9", "20"]),
-                    format!("{} counts the items: 4, 7 and 9 make 3.", l.list_len), true);
+                b.choice("What does this print?", Some(vec![list.clone(), l.len()]), "3",
+                    vec!["2".into(), v[2].to_string(), (v[0] + v[1] + v[2]).to_string()],
+                    format!("{} counts the items: {}, {} and {} make 3.", l.list_len, v[0], v[1], v[2]), true);
                 let base = l.index_base.to_string();
                 let other = if l.index_base == 1 { "0" } else { "1" };
                 b.choice(&format!("In {}, which position holds the first item of a list?", n), None, &base,
                     vec![other.to_string(), "-1".into(), "It depends on the item".into()],
                     first.clone(), false);
                 b.parsons("Arrange the lines to print the list's length, then its last item.",
-                    vec![l.list(), l.len(), l.p(&l.idx(2))],
+                    vec![list.clone(), l.len(), l.p(&l.idx(2))],
                     "The list must exist before you can measure it or read from it.".into());
-                b.write("Print the second item of `nums`", vec![l.list()], vec![l.p(&l.idx(1))], vec![],
+                b.write("Print the second item of `nums`", vec![list.clone()], vec![l.p(&l.idx(1))], vec![],
                     format!("`{}` is the first item.", l.idx(0)),
                     format!("The second item is one position after the first. {}", first));
+                match x {
+                    0 => b.extra(0, "What does this print?", Some(vec![list.clone(), l.p(&format!("{} + {}", l.idx(0), l.idx(2)))]),
+                        &(v[0] + v[2]).to_string(),
+                        vec![format!("{}{}", v[0], v[2]), (v[0] + v[1]).to_string(), "An error".into()],
+                        format!("{} is {} and {} is {}, so the sum is {}.", l.idx(0), v[0], l.idx(2), v[2], v[0] + v[2]), true),
+                    1 => {
+                        let four = [v[0], v[1], v[2], 1];
+                        b.extra(1, "What does this print?", Some(vec![l.list_of(&four), l.len()]), "4",
+                            vec!["3".into(), "1".into(), (four.iter().sum::<i64>()).to_string()],
+                            format!("{} counts the items, and this list has four.", l.list_len), true);
+                    }
+                    _ => b.extra(2, "Which line prints the last item of this three-item list?", Some(vec![list.clone()]), &l.p(&l.idx(2)),
+                        vec![l.p(&l.idx(3)), l.p(&l.idx(1)), l.p(&v[2].to_string())],
+                        format!("Three items sit at positions {}, {} and {}, so the last is {}.", l.index_base, l.index_base + 1, l.index_base + 2, l.idx(2)), true),
+                }
             }
         }
         units.push(Unit { id: ui, title: title.to_string(), desc: desc.to_string(), exercises: b.out });
     }
     units
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn every_seed_builds_every_language() {
+        let all: Vec<LangSpec> = serde_json::from_str(include_str!("languages.json")).unwrap();
+        for l in &all {
+            for seed in [0u64, 1, 7, 99, 12345, 987654321] {
+                let u = build(l, &all, seed);
+                assert_eq!(u.len(), 7);
+                for unit in &u {
+                    for e in &unit.exercises {
+                        if e.kind == "choice" {
+                            assert!(e.options.len() >= 2, "{} {}", l.id, e.id);
+                            assert!(e.answer < e.options.len());
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

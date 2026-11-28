@@ -210,10 +210,13 @@
       if (pr.shape !== "mesh") return geos[pr.shape] || geos.box;
       let g = meshGeos.get(pr.mesh);
       const pos = eng.geoms[pr.mesh];
+      // A kit can swap the array (the CNC cut mesh does), so rebuild when it changes.
+      if (g && g.userData.src !== pos) { g.dispose(); meshGeos.delete(pr.mesh); g = null; }
       if (!g && pos) {
         g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
         g.computeVertexNormals();
+        g.userData.src = pos;
         meshGeos.set(pr.mesh, g);
       }
       return g || null;
@@ -248,6 +251,7 @@
         m.rotation.set(e.rx * RAD, e.ry * RAD, e.rz * RAD);
         m.scale.set(e.sx || 0.001, e.sy || 0.001, e.sz || 0.001);
         m.material.color.set(e.color);
+        m.visible = !e.hide3d; // a kit can swap in its own 3D model (the CNC cut)
       }
       for (const [id, m] of meshes) if (!seen.has(id)) { scene.remove(m); m.material.dispose(); meshes.delete(id); }
       const sm = meshes.get(eng.sel);
@@ -303,7 +307,7 @@
         const r = el.getBoundingClientRect();
         ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
         ray.setFromCamera(ndc, camera);
-        const h = ray.intersectObjects([...meshes.values()], false)[0];
+        const h = ray.intersectObjects([...meshes.values()].filter((m) => m.visible), false)[0];
         eng.select(h ? h.object.userData.id : null);
       }
       drag = null;
@@ -356,7 +360,7 @@
         this.input = makeInput(); this.time = 0; this.hud = ""; this.logs = []; this.first = true;
         this.scripts = new Map();
         for (const e of this.project.entities) this.compile(e);
-        this.playing = true; this.acc = 0; this.last = performance.now();
+        this.playing = true; this.paused = false; this.acc = 0; this.last = performance.now();
         this.emit("play");
       },
       compile(e) {
@@ -366,7 +370,7 @@
       },
       stop() {
         if (!this.playing) return;
-        this.playing = false;
+        this.playing = false; this.paused = false;
         const sel = this.sel;
         this.project.entities = JSON.parse(this.snapshot);
         this.sel = this.get(sel) ? sel : null;
@@ -398,11 +402,16 @@
           spawn: (p) => { const e = makeEntity(p); eng.project.entities.push(e); eng.compile(e); return e; },
           destroy: (e) => { eng.project.entities = eng.project.entities.filter((x) => x !== e); eng.scripts.delete(e?.id); },
           touching,
+          random: (a = 0, b = 1) => a + Math.random() * (b - a),
+          sound: (name) => { if (["tap", "select", "correct", "wrong", "heart", "whoosh", "unlock", "complete", "goal", "fail"].includes(name)) window.FX?.sfx?.[name]?.(); },
           log: (...a) => { eng.logs.push(a.join(" ")); if (eng.logs.length > 50) eng.logs.shift(); eng.emit("log"); },
         };
       },
       frame(now) {
-        if (this.playing) {
+        if (this.playing && this.paused) {
+          this.last = now;
+          if (this.stepOnce) { this.stepOnce = false; this.step(1 / 60); this.need = true; this.emit("tick"); }
+        } else if (this.playing) {
           this.acc += Math.min(0.25, (now - this.last) / 1000); this.last = now;
           while (this.acc >= 1 / 60) { this.step(1 / 60); this.acc -= 1 / 60; }
           this.need = true; this.emit("tick");
@@ -458,6 +467,8 @@
           <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary eng-undo" data-eng="undo" title="Undo (Ctrl + Z)" disabled><span class="gd-btn__label">Undo</span></button>
           <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary eng-redo" data-eng="redo" title="Redo (Ctrl + Y)" disabled><span class="gd-btn__label">Redo</span></button>
           <button type="button" class="gd-btn gd-btn--sm eng-play" data-eng="play"><span class="gd-btn__label">Play</span></button>
+          <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary eng-pause" data-eng="pause" hidden><span class="gd-btn__label">Pause</span></button>
+          <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary eng-stepf" data-eng="stepf" title="One step, 1/60 s" hidden><span class="gd-btn__label">Step</span></button>
         </header>
         <div class="eng-main">
           <div class="eng-stage"><div class="eng-view"></div><div class="eng-hud mono" hidden></div></div>
@@ -471,11 +482,13 @@
             <div class="eng-add">${SHAPES.map((s) => `<button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-eng="add" data-s="${s}"><span class="gd-btn__label">${s[0].toUpperCase() + s.slice(1)}</span></button>`).join("")}</div>
             <ul class="eng-list"></ul>
             <div class="eng-row"><button type="button" class="link-btn" data-eng="example">Load the example game</button><button type="button" class="link-btn" data-eng="clear">Clear the scene</button></div>
+            <div class="eng-row"><button type="button" class="link-btn" data-eng="export">Save scene file</button><button type="button" class="link-btn" data-eng="import">Open scene file</button><button type="button" class="link-btn" data-eng="shot">Save picture</button><input type="file" accept=".json,application/json" hidden data-eng-file></div>
           </div></section>
           <section class="gd-card eng-insp"><h3 class="gd-card__title">Inspector</h3><div class="gd-card__body"></div></section>
           <section class="gd-card eng-ref"><h3 class="gd-card__title">Script reference</h3><div class="gd-card__body t-small">
             <p>A script runs every step (60 per second) while playing. You get:</p>
-            <ul class="mono"><li>self.x, .y, .z, .rx…, .sx…, .vx…, .color</li><li>dt  seconds per step (1/60)</li><li>input.axis("x" | "y")  -1, 0 or 1</li><li>input.key("Space")  held</li><li>input.pressed("Space")  this step</li><li>world.find(name), world.all(prefix)</li><li>world.spawn({shape, x, y, ...})</li><li>world.destroy(obj), world.touching(a, b)</li><li>world.text = "shown on screen"</li><li>world.time, world.first, world.log(...)</li></ul>
+            <ul class="mono"><li>self.x, .y, .z, .rx…, .sx…, .vx…, .color</li><li>dt  seconds per step (1/60)</li><li>input.axis("x" | "y")  -1, 0 or 1</li><li>input.key("Space")  held</li><li>input.pressed("Space")  this step</li><li>world.find(name), world.all(prefix)</li><li>world.spawn({shape, x, y, ...})</li><li>world.destroy(obj), world.touching(a, b)</li><li>world.text = "shown on screen"</li><li>world.time, world.first, world.log(...)</li><li>world.random(min, max)</li><li>world.sound("correct" | "wrong" | "tap" | "complete" ...)</li></ul>
+            <p>While playing, Pause stops time and Step moves it on by one step, so you can watch a script work.</p>
             <p>Velocity (vx, vy, vz) is added to position every step on its own.</p>
           </div></section>
           </div></div>
@@ -541,13 +554,16 @@
       p.querySelector(".gd-btn__label").textContent = eng.playing ? "Stop" : "Play";
       p.classList.toggle("gd-btn--danger", eng.playing);
       host.querySelector(".eng").classList.toggle("is-playing", eng.playing);
+      const pz = $(".eng-pause"), sf = $(".eng-stepf");
+      pz.hidden = !eng.playing; sf.hidden = !(eng.playing && eng.paused);
+      pz.querySelector(".gd-btn__label").textContent = eng.paused ? "Resume" : "Pause";
       const u = $(".eng-undo"), r = $(".eng-redo");
       if (u) u.disabled = eng.playing || hist.past.length < 2;
       if (r) r.disabled = eng.playing || !hist.future.length;
     }
     function renderStatus() {
       const n = eng.project.entities.length;
-      const s = eng.playing ? `Playing · ${eng.time.toFixed(1)} s · ${n} object${n === 1 ? "" : "s"}` : `Editing · ${n} object${n === 1 ? "" : "s"} · ${eng.project.mode === "3d" ? "drag to orbit, Shift + drag to pan, wheel to zoom" : "drag to move, drag empty space to pan, wheel to zoom"}`;
+      const s = eng.playing ? `${eng.paused ? "Paused" : "Playing"} · ${eng.time.toFixed(2)} s · ${n} object${n === 1 ? "" : "s"}` : `Editing · ${n} object${n === 1 ? "" : "s"} · ${eng.project.mode === "3d" ? "drag to orbit, Shift + drag to pan, wheel to zoom" : "drag to move, drag empty space to pan, wheel to zoom"}${eng.sel != null ? " · arrow keys nudge, Ctrl + D copies" : ""}`;
       const last = eng.logs[eng.logs.length - 1];
       $(".eng-status").innerHTML = `${esc(s)}${last ? ` · <span class="mono">${esc(last)}</span>` : ""}${err ? `<br><span class="err">${esc(err)}</span>` : ""}`;
       const hud = $(".eng-hud");
@@ -642,7 +658,18 @@
       if (a === "add") { if (eng.playing) eng.stop(); eng.add({ shape: b.dataset.s }); flag("added"); FX.sfx.select?.(); renderInspector(); return; }
       if (a === "pick") { eng.select(Number(b.dataset.id)); return; }
       if (a === "del") { eng.remove(eng.sel); FX.sfx.unselect?.(); return; }
-      if (a === "dup") { const e = eng.get(eng.sel); if (e) { const c = eng.add({ ...e, id: undefined, name: "", x: e.x + 1 }); c.name = `${e.name}_copy`; renderList(); renderInspector(); } return; }
+      if (a === "dup") return duplicate();
+      if (a === "pause") { eng.paused = !eng.paused; renderBar(); renderStatus(); b.blur(); return; }
+      if (a === "stepf") { eng.stepOnce = true; b.blur(); return; }
+      if (a === "export") return download(new Blob([JSON.stringify({ version: 1, mode: eng.project.mode, entities: eng.project.entities }, null, 2)], { type: "application/json" }), `${slugify(opt.role || "scene")}-scene.json`);
+      if (a === "import") return $("[data-eng-file]").click();
+      if (a === "shot") {
+        const v = eng.view; if (!v) return;
+        v.draw(); // WebGL clears its buffer after showing, so read it in the same task as the draw.
+        const cv = v.el.tagName === "CANVAS" ? v.el : v.el.querySelector("canvas");
+        cv.toBlob((bl) => bl && download(bl, `${slugify(opt.role || "scene")}-${eng.project.mode}.png`));
+        FX.sfx.tap?.(); return;
+      }
       if (a === "example") {
         if (eng.project.entities.length && !confirm("Replace this scene with the example game?")) return;
         eng.stop();
@@ -650,7 +677,38 @@
       }
       if (a === "clear") { if (!eng.project.entities.length || !confirm("Remove every object from this scene?")) return; eng.stop(); eng.project.entities = []; eng.select(null); eng.dirty(true, "clear"); all(); }
     });
+    function duplicate() {
+      const e = eng.get(eng.sel); if (!e) return;
+      const { id, name, ...rest } = e;
+      const c = eng.add({ ...rest, x: e.x + 1 }); c.name = `${name}_copy`;
+      renderList(); renderInspector(); FX.sfx.select?.();
+    }
+    function download(blob, name) {
+      const a = document.createElement("a"), url = URL.createObjectURL(blob);
+      a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    const slugify = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "scene";
+    // A scene file is the objects list. Only known fields come back in, with fresh ids.
+    function importScene(file) {
+      if (!file) return;
+      if (file.size > 5e6) { err = "That file is over 5 MB, too big for a scene."; return renderStatus(); }
+      file.text().then((t) => {
+        let data; try { data = JSON.parse(t); } catch { err = "That file isn't a scene file (it isn't JSON)."; return renderStatus(); }
+        const list = Array.isArray(data) ? data : data?.entities;
+        if (!Array.isArray(list)) { err = "That file has no objects list."; return renderStatus(); }
+        if (eng.project.entities.length && !confirm("Replace this scene with the one in the file?")) return;
+        eng.stop();
+        eng.project.entities = list.filter((o) => o && typeof o === "object").slice(0, 2000).map((o) => {
+          const p = { name: String(o.name || "").slice(0, 60), shape: SHAPES.includes(o.shape) ? o.shape : "box", color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : PALETTE[0], script: typeof o.script === "string" ? o.script : "" };
+          for (const k of NUM) if (Number.isFinite(+o[k])) p[k] = +o[k];
+          return makeEntity(p);
+        });
+        if (data?.mode === "3d" || data?.mode === "2d") eng.setMode(data.mode);
+        err = ""; eng.select(null); eng.dirty(true, "import"); all(); FX.sfx.select?.();
+      });
+    }
     host.addEventListener("change", (ev) => {
+      if (ev.target.matches("[data-eng-file]")) { importScene(ev.target.files?.[0]); ev.target.value = ""; return; }
       if (ev.target.dataset.eng === "role") { opt.role = ev.target.value; opt.onRole(ev.target.value); renderGuide(); FX.sfx.select?.(); }
     });
     // Inspector edits apply as you type, without re-rendering, so the caret stays put.
@@ -677,6 +735,13 @@
     const kd = (ev) => {
       if (!eng.playing || typing(ev.target)) {
         if (!eng.playing && !typing(ev.target) && ev.key === "Delete" && eng.sel) { ev.preventDefault(); eng.remove(eng.sel); }
+        if (!eng.playing && !typing(ev.target) && eng.sel != null && host.isConnected) {
+          const e = eng.get(eng.sel), d = ev.shiftKey ? 1 : 0.25;
+          const mv = { ArrowLeft: ["x", -d], ArrowRight: ["x", d], ArrowUp: [eng.project.mode === "3d" ? "z" : "y", eng.project.mode === "3d" ? -d : d], ArrowDown: [eng.project.mode === "3d" ? "z" : "y", eng.project.mode === "3d" ? d : -d] }[ev.key];
+          if (e && mv && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.target.closest?.("[role=tablist]")) { ev.preventDefault(); e[mv[0]] = +(e[mv[0]] + mv[1]).toFixed(4); flag("moved"); syncInspectorPos(); eng.dirty(true, "move"); }
+          if (ev.key === "Escape") eng.select(null);
+          if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "d") { ev.preventDefault(); duplicate(); return; }
+        }
         if (!eng.playing && !typing(ev.target) && (ev.ctrlKey || ev.metaKey) && !ev.altKey) {
           const k = ev.key.toLowerCase();
           if (k === "z" && !ev.shiftKey) { ev.preventDefault(); eng.undo(); }
