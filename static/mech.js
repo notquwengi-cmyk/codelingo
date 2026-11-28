@@ -1083,7 +1083,18 @@
     unitsFor,
     trackUnits,
     // "Before you start" for new learners: the intro video and five units from scratch.
-    beginner: { key: BEGIN_KEY, video: "/videos/mech-intro.mp4", poster: "/videos/mech-intro.jpg", length: "1 min 9 s",
+    beginner: { key: BEGIN_KEY, video: "mech-intro", length: "1 min 9 s",
+      // The video's words, for "Read it instead". Same text and sources as on screen.
+      text: [
+        ["p", "Why is a long wrench easier to turn? Mechanical engineers design tools, engines and machines."], ["src", "O*NET 17-2141.00, Mechanical Engineers"],
+        ["p", "To see why, start with the push. A push is a force, measured in newtons. 1 newton = 1 kg × 1 m/s²."], ["src", "OpenStax University Physics Vol. 1, 5.4"],
+        ["p", "100 N is about the weight of 10 kg."], ["src", "Computed: 10 kg × 9.80 m/s² = 98 N, from w = mg (OpenStax 5.4)"],
+        ["p", "The push lands 0.25 m from the bolt. 0.25 m = 250 mm."], ["src", "milli means 10⁻³ (NIST SI prefixes)"],
+        ["p", "100 N × 0.25 m = 25 N·m."], ["src", "Moment = force × distance (OpenStax 10.7, worked from it)"],
+        ["p", "With a wrench twice as long, 50 N × 0.50 m = 25 N·m: the same moment. Twice the length, half the push. That is why the long wrench is easier."], ["src", "Computed: 50 × 0.50 = 25"],
+        ["p", "Before you touch a machine, lock out its energy. A stop button is not a lock. The six steps: 1 Prepare, 2 Shut down, 3 Isolate, 4 Lock out, 5 Relieve energy, 6 Verify."], ["src", "OSHA 29 CFR 1910.147"],
+        ["p", "Measure the force. Check the units. Lock out first. Every beginner lesson builds on these three."],
+      ],
       titles: BEGIN.map((u) => [u.title, u.sub]), units: beginnerUnits },
     _test: { CODE, CODE_BR, unitsFor, trackUnits, ROLES, CORE, BR, GEN, CALC, fresh, BEGIN, beginnerUnits },
   };

@@ -457,6 +457,13 @@ button.track-unit { width: 100%; margin: 0; padding: var(--space-2); border: 0; 
 button.track-unit:hover { background: var(--paper-200); }
 button.track-unit:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 button.track-unit:disabled { cursor: default; background: none; }
+.begin-text { margin: var(--space-2) 0; }
+.begin-text summary { cursor: pointer; display: inline-block; margin-bottom: var(--space-2); }
+.begin-text .t-body { margin: var(--space-2) 0 var(--space-1); }
+.begin-src { color: var(--ink-muted); }
+.unit .begin .t-small, .unit .begin .t-body, .unit .begin .t-heading { color: var(--ink); opacity: 1; }
+.unit .begin .t-small { color: var(--ink-muted); }
+.begin-code { font: 600 0.95rem/1.5 "JetBrains Mono", monospace; background: var(--paper-300); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); overflow-x: auto; white-space: pre; }
 .begin-video { display: block; width: 100%; aspect-ratio: 16 / 9; margin: var(--space-3) 0 var(--space-2); border-radius: var(--radius-md); background: var(--paper-300); box-shadow: var(--shadow-sunken); }
 .track-unit.is-open .track-num { color: #fff; background: var(--clover-500); box-shadow: 0 3px 0 var(--clover-800); }
 .track-unit.is-done .track-num { color: var(--clover-800); background: var(--clover-100); }

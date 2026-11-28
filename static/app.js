@@ -605,10 +605,38 @@
       <div class="goal-row"><div class="spacer"><p class="t-small">Before you start</p><p class="t-heading">The basics</p></div>
         <button class="link-btn" data-action="begin-toggle">Hide</button></div>
       <p class="t-small">${intro}</p>
-      <video class="begin-video" src="${beg.video}" poster="${beg.poster}" controls preload="metadata" playsinline aria-label="Intro video, ${esc(beg.length)}, no sound"></video>
-      <p class="t-small">The video has no sound. Each number on screen names its source.</p>
+      ${videoBlock(beg.video, beg.length, beg.text, "Each number on screen names its source.")}
       <ol class="track-units">${units}</ol>
     </div></section>`;
+  }
+
+  // An intro video. WebM (VP9) comes first and MP4 (H.264) second, so each platform's webview
+  // plays whichever it supports. "Read it instead" holds the same words and sources as text.
+  function videoBlock(base, length, text, note) {
+    const steps = (text || []).map(([k, t]) => k === "code" ? `<pre class="begin-code">${esc(t)}</pre>`
+      : k === "src" ? `<p class="t-small begin-src">${esc(t)}</p>` : `<p class="t-body">${esc(t)}</p>`).join("");
+    return `<video class="begin-video" poster="/videos/${base}.jpg" controls preload="metadata" playsinline aria-label="Intro video, ${esc(length)}, no sound">
+        <source src="/videos/${base}.webm" type="video/webm"><source src="/videos/${base}.mp4" type="video/mp4"></video>
+      <p class="t-small">The video has no sound. ${esc(note)}</p>
+      ${steps ? `<details class="begin-text"><summary class="link-btn">Read it instead</summary>${steps}</details>` : ""}`;
+  }
+
+  // The coding intro video for the course's language, before Unit 1. Open for people new to
+  // coding until they finish "Start here"; folded for everyone else. Languages made with the
+  // course generator have no video.
+  function introCard(c) {
+    if (A.vids === undefined) {
+      A.vids = null;
+      fetch("/videos/code-intro.json").then((r) => r.json()).then((v) => { A.vids = v; render(); }).catch(() => {});
+    }
+    const v = A.vids?.[c.lang.id];
+    if (!v) return "";
+    const open = A.introOpen ?? (A.st.experience === "new" && !primerDone());
+    const head = `<div class="goal-row"><div class="spacer"><p class="t-small">Before Unit 1 · ${esc(v.length)} video</p><p class="t-heading">What a ${esc(v.name)} program is</p></div>
+        <button class="link-btn" data-action="intro-toggle">${open ? "Hide" : "Show"}</button></div>`;
+    const body = open ? `<p class="t-small">A short film: a real ${esc(v.name)} program runs, breaks and runs again. Then "Start here" walks you through it.</p>
+      ${videoBlock(`code-${c.lang.id}`, v.length, v.steps, "Each fact on screen names its source.")}` : "";
+    return `<div class="unit"><section class="gd-card begin intro"><div class="gd-card__body">${head}${body}</div></section></div>`;
   }
 
   // "Change role" from the lessons screen: the same two pickers, then save.
@@ -1038,6 +1066,7 @@
     const steps = [];
     // New learners see "Start here" before Unit 1 until they've done it or moved on.
     const showPrimer = !primerDone() && !done.size && !!window.Learn;
+    if (!done.size) steps.push(introCard(c));
     if (showPrimer) {
       steps.push(`<div class="unit">${card("", `<p class="t-small">Before Unit 1 · no hearts at stake</p><p class="t-heading">Start here</p><p class="t-small">What code is, quotes and comments, and how lessons work. About three minutes.</p>`, true)}</div>`);
       steps.push(`<div class="step" style="--x:0px"><div class="bubble">Start</div>${node("active", "Start here", "primer", "", 0, "book")}</div>`);
@@ -1269,6 +1298,7 @@
       case "track-kit": return openEngine(A.st.field, A.st.role);
       case "track-lesson": return startTrack(Number(el.dataset.u));
       case "begin-lesson": return startBegin(Number(el.dataset.u));
+      case "intro-toggle": { const v = document.querySelector(".intro .begin-video"); if (v) v.pause(); A.introOpen = !v; return render(); }
       case "begin-toggle": { const v = document.querySelector(".begin-video"); if (v) v.pause(); A.begOpen = !document.querySelector(".begin.track"); return render(); }
       case "ob-lang": A.ob.lang = el.dataset.id; A.err = ""; sfx.select(); render(); return popSelected();
       case "ob-set": A.ob[el.dataset.k] = el.dataset.k === "goal" ? Number(el.dataset.v) : el.dataset.v; sfx.select(); render(); return popSelected();

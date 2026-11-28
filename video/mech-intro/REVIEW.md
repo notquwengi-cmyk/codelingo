@@ -3,7 +3,7 @@
 ## Creative calls
 - Built storyline A, "The wrench": one ink drawing on Codelingo paper that rebuilds itself. B (first shift) and C (dive into a bike) are in STORYLINES.md.
 - No narration and no music: there is no music source on this machine. Large lines carry the words, and every number has its source on screen.
-- 69 s, 1920 x 1080 at 30 fps; the app ships a 1280 x 720 H.264 copy (about 450 KB) in `static/videos/`.
+- 69 s, 1920 x 1080 at 30 fps; the app ships 1280 x 720 copies in `static/videos/`: WebM (VP9) for every platform and H.264 MP4 as the fallback.
 
 ## Measured
 - `hyperframes check`: no errors. Warnings kept on purpose:

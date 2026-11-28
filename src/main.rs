@@ -36,8 +36,52 @@ mod packs;
 /// Fields whose engine kit has role tracks (see trackUnits in cnc.js, mech.js and software.js).
 const KIT_FIELDS: [&str; 3] = ["cnc", "mech", "software"];
 const CATALOG: &str = include_str!("../static/catalog.json");
-const MECH_VIDEO: &[u8] = include_bytes!("../static/videos/mech-intro.mp4");
-const MECH_POSTER: &[u8] = include_bytes!("../static/videos/mech-intro.jpg");
+/// Intro videos and posters, built into the exe. Each video ships as WebM (VP9) and MP4 (H.264),
+/// so every platform's webview has one it can play.
+macro_rules! vid {
+    ($n:literal, $t:literal) => {
+        ($n, $t, include_bytes!(concat!("../static/videos/", $n)) as &[u8])
+    };
+}
+static VIDEOS: &[(&str, &str, &[u8])] = &[
+    vid!("code-intro.json", "application/json"),
+    vid!("mech-intro.webm", "video/webm"),
+    vid!("mech-intro.mp4", "video/mp4"),
+    vid!("mech-intro.jpg", "image/jpeg"),
+    vid!("code-python.webm", "video/webm"),
+    vid!("code-python.mp4", "video/mp4"),
+    vid!("code-python.jpg", "image/jpeg"),
+    vid!("code-javascript.webm", "video/webm"),
+    vid!("code-javascript.mp4", "video/mp4"),
+    vid!("code-javascript.jpg", "image/jpeg"),
+    vid!("code-rust.webm", "video/webm"),
+    vid!("code-rust.mp4", "video/mp4"),
+    vid!("code-rust.jpg", "image/jpeg"),
+    vid!("code-java.webm", "video/webm"),
+    vid!("code-java.mp4", "video/mp4"),
+    vid!("code-java.jpg", "image/jpeg"),
+    vid!("code-cpp.webm", "video/webm"),
+    vid!("code-cpp.mp4", "video/mp4"),
+    vid!("code-cpp.jpg", "image/jpeg"),
+    vid!("code-go.webm", "video/webm"),
+    vid!("code-go.mp4", "video/mp4"),
+    vid!("code-go.jpg", "image/jpeg"),
+    vid!("code-csharp.webm", "video/webm"),
+    vid!("code-csharp.mp4", "video/mp4"),
+    vid!("code-csharp.jpg", "image/jpeg"),
+    vid!("code-ruby.webm", "video/webm"),
+    vid!("code-ruby.mp4", "video/mp4"),
+    vid!("code-ruby.jpg", "image/jpeg"),
+    vid!("code-lua.webm", "video/webm"),
+    vid!("code-lua.mp4", "video/mp4"),
+    vid!("code-lua.jpg", "image/jpeg"),
+    vid!("code-swift.webm", "video/webm"),
+    vid!("code-swift.mp4", "video/mp4"),
+    vid!("code-swift.jpg", "image/jpeg"),
+    vid!("code-kotlin.webm", "video/webm"),
+    vid!("code-kotlin.mp4", "video/mp4"),
+    vid!("code-kotlin.jpg", "image/jpeg"),
+];
 const THREE_MODULE: &str = include_str!("../static/vendor/three.module.js");
 const THREE_CORE: &str = include_str!("../static/vendor/three.core.js");
 const THREE_LICENSE: &str = include_str!("../static/vendor/THREE-LICENSE.txt");
@@ -762,8 +806,10 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
         (Method::Get, "/software.js") => reply(req, 200, "text/javascript; charset=utf-8", SOFTWARE_JS.into()),
         (Method::Get, "/learn.js") => reply(req, 200, "text/javascript; charset=utf-8", LEARN_JS.into()),
         (Method::Get, "/i18n.js") => reply(req, 200, "text/javascript; charset=utf-8", I18N_JS.into()),
-        (Method::Get, "/videos/mech-intro.mp4") => reply_bytes(req, "video/mp4", MECH_VIDEO),
-        (Method::Get, "/videos/mech-intro.jpg") => reply_bytes(req, "image/jpeg", MECH_POSTER),
+        (Method::Get, p) if p.starts_with("/videos/") => match VIDEOS.iter().find(|v| p[8..] == *v.0) {
+            Some(&(_, ctype, data)) => reply_bytes(req, ctype, data),
+            None => err_reply(req, 404, "Not found"),
+        },
         (Method::Get, "/catalog.json") => reply(req, 200, "application/json", CATALOG.into()),
         (Method::Get, "/vendor/three.module.js") => reply(req, 200, "text/javascript; charset=utf-8", THREE_MODULE.into()),
         (Method::Get, "/vendor/three.core.js") => reply(req, 200, "text/javascript; charset=utf-8", THREE_CORE.into()),
