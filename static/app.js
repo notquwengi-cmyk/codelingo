@@ -329,14 +329,16 @@
     ["Safety and quality", "The rules, standards and checks"],
     ["Role project", "One realistic job from start to finish"],
   ];
-  // The CNC kit already has graded lessons for each CNC role, inside the engine.
-  const kitUnits = (field, role) => (field === "cnc" && role && window.Engine?.kits?.cnc?.unitsFor ? Engine.kits.cnc.unitsFor(role).length : 0);
+  // Fields with a kit (CNC, mechanical) have graded lessons for each role, inside the engine.
+  const kitOf = (field) => (field && window.Engine?.kits?.[field]?.trackUnits ? Engine.kits[field] : null);
+  const kitUnits = (field, role) => (role && kitOf(field)?.unitsFor ? kitOf(field).unitsFor(role).length : 0);
   // The playable track for the current role, or null for fields whose lessons aren't written yet.
   // Built once per role, so option order stays put between renders.
   let trackCache = null;
   function roleTrack(field = A.st?.field, role = A.st?.role) {
-    if (field !== "cnc" || !role || !window.Engine?.kits?.cnc?.trackUnits) return null;
-    if (trackCache?.role !== role) trackCache = { role, t: Engine.kits.cnc.trackUnits(role) };
+    const kit = kitOf(field);
+    if (!kit || !role) return null;
+    if (trackCache?.role !== role || trackCache?.field !== field) trackCache = { field, role, t: kit.trackUnits(role) };
     return trackCache.t;
   }
 
@@ -451,7 +453,7 @@
         : `<p class="t-body">First, a placement check: one question per unit, and it stops at your first miss. You start wherever that is.</p>`;
       const n = kitUnits(A.ob.field, A.ob.role);
       const track = A.ob.field
-        ? `<p class="t-body">Your role track is <strong>${esc(A.ob.role)}</strong>. It sits on your lessons screen with ${TRACK.length} units. ${n ? "They open one after another, and the CNC kit next to them has the simulator." : "Its lessons aren't written yet, so the units stay locked until they are."}</p>`
+        ? `<p class="t-body">Your role track is <strong>${esc(A.ob.role)}</strong>. It sits on your lessons screen with ${TRACK.length} units. ${n ? `They open one after another, and the ${esc(kitOf(A.ob.field).name)} next to them has ${esc(kitOf(A.ob.field).tool)}.` : "Its lessons aren't written yet, so the units stay locked until they are."}</p>`
         : "";
       return obFrame(`
         <h1 class="t-title">Here's the plan</h1>
@@ -494,8 +496,8 @@
         return `<li><button type="button" class="track-unit is-${state}" data-action="track-lesson" data-u="${i}" ${state === "locked" ? "disabled" : ""}
           aria-label="${esc(title)}${state === "done" ? ", done" : state === "locked" ? ", locked" : ""}"><span class="track-num">${num}</span>${text(title, sub)}${side}</button></li>`;
       }).join("");
-      note = `<p class="t-small">${next < 0 ? "All five units done. Practice them again any time, or" : "Built from the CNC research and marked where it has gaps. For the simulator questions,"} open the ${n} kit lessons.</p>
-        <div style="margin-top:var(--space-2)">${btn("Open the CNC kit", "track-kit", { variant: "secondary", block: false })}</div>`;
+      note = `<p class="t-small">${next < 0 ? "All five units done. Practice them again any time, or" : `Built from the ${esc(kitOf(st.field).research)} research and marked where it has gaps. For ${esc(kitOf(st.field).tool)},`} open the ${n} kit lessons.</p>
+        <div style="margin-top:var(--space-2)">${btn("Open the " + kitOf(st.field).name, "track-kit", { variant: "secondary", block: false })}</div>`;
     } else {
       units = TRACK.map(([title, sub], i) => `<li class="track-unit"><span class="track-num">${i + 1}</span>${text(title, sub)}<span class="gd-chip">Coming soon</span></li>`).join("");
       note = `<p class="t-small">These units are still to be written. They unlock as lessons for this role are added.</p>`;
@@ -560,13 +562,13 @@
   // A unit of the role track. Its progress is kept under its own key, apart from the language course.
   function startTrack(u) {
     // Built fresh each time, so worked-math questions get new numbers and the order changes.
-    const t = roleTrack() && Engine.kits.cnc.trackUnits(A.st.role);
+    const t = roleTrack() && kitOf(A.st.field).trackUnits(A.st.role);
     if (!t || !t.units[u]) return;
     startSession("lesson", t.units[u], u, { key: t.key, title: TRACK[u][0] });
   }
   async function startReview() {
     try {
-      const t = roleTrack() && Engine.kits.cnc.trackUnits(A.st.role);
+      const t = roleTrack() && kitOf(A.st.field).trackUnits(A.st.role);
       const [lang, cards] = await Promise.all([
         api(`/api/review?lang=${encodeURIComponent(A.st.lang)}`),
         t ? api(`/api/cards?prefix=${encodeURIComponent(t.key + ":")}`) : {},

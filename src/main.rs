@@ -28,6 +28,9 @@ const BUNDLE: &str = include_str!("../static/bundle.css");
 const BUILTIN: &str = include_str!("languages.json");
 const ENGINE_JS: &str = include_str!("../static/engine.js");
 const CNC_JS: &str = include_str!("../static/cnc.js");
+const MECH_JS: &str = include_str!("../static/mech.js");
+/// Fields whose engine kit has role tracks (see trackUnits in cnc.js and mech.js).
+const KIT_FIELDS: [&str; 2] = ["cnc", "mech"];
 const CATALOG: &str = include_str!("../static/catalog.json");
 const THREE_MODULE: &str = include_str!("../static/vendor/three.module.js");
 const THREE_CORE: &str = include_str!("../static/vendor/three.core.js");
@@ -255,8 +258,9 @@ impl App {
         }
         v["learned"] = json!(self.progress.cards.len());
         let mut due = self.due_count(&self.progress.lang);
-        if self.progress.field == "cnc" && !self.progress.role.is_empty() {
-            due += self.due_count(&format!("track:cnc:{}", js_slug(&self.progress.role)));
+        // Fields with a kit keep role-track cards under track:<field>:<role>.
+        if KIT_FIELDS.contains(&self.progress.field.as_str()) && !self.progress.role.is_empty() {
+            due += self.due_count(&format!("track:{}:{}", self.progress.field, js_slug(&self.progress.role)));
         }
         v["due"] = json!(due);
         v
@@ -329,7 +333,7 @@ impl App {
     }
 }
 
-/// The same slug as `slug()` in static/cnc.js, so track card ids match.
+/// The same slug as `slug()` in static/cnc.js and static/mech.js, so track card ids match.
 fn js_slug(s: &str) -> String {
     let mut out = String::new();
     for c in s.to_lowercase().chars() {
@@ -590,6 +594,7 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
         (Method::Get, "/bundle.css") => reply(req, 200, "text/css; charset=utf-8", BUNDLE.into()),
         (Method::Get, "/engine.js") => reply(req, 200, "text/javascript; charset=utf-8", ENGINE_JS.into()),
         (Method::Get, "/cnc.js") => reply(req, 200, "text/javascript; charset=utf-8", CNC_JS.into()),
+        (Method::Get, "/mech.js") => reply(req, 200, "text/javascript; charset=utf-8", MECH_JS.into()),
         (Method::Get, "/catalog.json") => reply(req, 200, "application/json", CATALOG.into()),
         (Method::Get, "/vendor/three.module.js") => reply(req, 200, "text/javascript; charset=utf-8", THREE_MODULE.into()),
         (Method::Get, "/vendor/three.core.js") => reply(req, 200, "text/javascript; charset=utf-8", THREE_CORE.into()),

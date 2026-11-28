@@ -36,7 +36,14 @@ The CNC engine adds a kit:
 
 The kit sits in tabs on the right side (Simulator, Machine, Lessons, Feeds and Objects), so there's no long scroll.
 
-CNC roles also get a playable role track on the lessons screen: five units (field basics, tools of the role, everyday tasks, safety and quality, and one job from print to measured part) built from the same research, with a source under every fact. They play in the main lesson player, so they use hearts, mastery re-asks and the SRS. Worked-math questions get new numbers every time (the formula and stated constants stay as sourced), questions come in a new order, and about a third of multiple-choice questions ask you to judge one given answer instead. Practice mixes due track cards in with language cards and draws the rest at random, weighted toward shaky ones, so two sessions in a row differ.
+The mechanical engine adds a kit too:
+
+- Lessons for all 35 mechanical roles. A shared core of 15 beginner units (units and measuring, statics, materials, stress and strain, bending and buckling, motion, machine elements, drawings and GD&T, making parts, thermodynamics, fluids, hydraulics and pneumatics, heat transfer, the design process, safety and quality), then specialist branches such as reliability, lean production, robots, commissioning, validation, simulation, tooling and stress analysis. Every fact has a source, worked numbers say they were worked from the formula, and some questions ask you to spot a printed mistake in a textbook.
+- Calculators for stress and stretch, beam deflection, column buckling, gear pairs, bearing life, hydraulic cylinders, bolt torque, heat through a wall, and OEE with availability.
+
+The kit sits in Lessons and Calculators tabs on the right.
+
+CNC and mechanical roles also get a playable role track on the lessons screen: five units (field basics, tools of the role, everyday tasks, safety and quality, and one job from print to measured part) built from the same research, with a source under every fact. They play in the main lesson player, so they use hearts, mastery re-asks and the SRS. Worked-math questions get new numbers every time (the formula and stated constants stay as sourced), questions come in a new order, and about a third of multiple-choice questions ask you to judge one given answer instead. Practice mixes due track cards in with language cards and draws the rest at random, weighted toward shaky ones, so two sessions in a row differ.
 
 The simulator is for learning. Always prove out a program on a real machine following its manual.
 

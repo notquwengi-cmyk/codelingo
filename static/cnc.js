@@ -1898,6 +1898,9 @@ M30
   }
 
   window.Engine.kits.cnc = {
+    name: "CNC kit",
+    tool: "the simulator",
+    research: "CNC",
     next: "Next, the Simulator tab on the right: press Load sample, then Run. Make your own machine in the Machine tab. Your role's lessons are in the Lessons tab.",
     mount,
     unitsFor,
