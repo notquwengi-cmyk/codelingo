@@ -53,7 +53,7 @@ The translations were made by a model and haven't been checked by native speaker
 
 ## Engines
 
-There is a learning engine for each of 12 fields (CNC, mechanical, CAD, electrical, embedded, software, automation, manufacturing, computer science, vehicles, testing and hybrid careers). In each engine you pick a role, switch between 2D and 3D views, and build and script small scenes or games. While a scene plays you can pause it and step it one frame at a time, scripts can use `world.random()` and `world.sound()`, arrow keys nudge the selected object and Ctrl+D copies it, and a scene can be saved and opened as a file or saved as a picture.
+There is a learning engine for each of 12 fields (CNC, mechanical, CAD, electrical, embedded, software, automation, manufacturing, computer science, vehicles, testing and hybrid careers). In each engine you pick a role, switch between 2D and 3D views, and build and script small scenes or games. While a scene plays you can pause it and step it one frame at a time, scripts can use `world.random()` and `world.sound()`, arrow keys nudge the selected object and Ctrl+D copies it, and a scene can be saved and opened as a file or saved as a picture. "Full view" (or F) makes the view fill the screen. On touch screens, pinch zooms, two fingers pan and on-screen arrow and Space keys appear while a scene plays. The whole app can go full screen from a switch on the lessons screen, or with F11 in the desktop app.
 
 The CNC engine adds a kit:
 

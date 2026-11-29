@@ -21,6 +21,51 @@
     return e;
   }
 
+  // ---------- full screen ----------
+  // One switch for every platform. The desktop app asks its window over IPC (window.ipc,
+  // from wry); a browser uses the Fullscreen API, with the webkit names for older Safari.
+  // iPhone Safari has neither for a page, so `real` is false there and callers fall back
+  // to filling the page with CSS.
+  const FULL = (() => {
+    const d = document, fns = new Set();
+    const ipc = () => window.ipc && typeof window.ipc.postMessage === "function";
+    const el = () => d.fullscreenElement || d.webkitFullscreenElement;
+    let on = false;
+    const set = (v) => { if (v !== on) { on = v; fns.forEach((f) => f(on)); } };
+    window.__clFull = (v) => set(!!v);
+    for (const ev of ["fullscreenchange", "webkitfullscreenchange"]) d.addEventListener(ev, () => set(!!el()));
+    return {
+      get on() { return on; },
+      real: () => ipc() || !!(d.fullscreenEnabled || d.webkitFullscreenEnabled),
+      onChange: (f) => { fns.add(f); return () => fns.delete(f); },
+      toggle(v = !on) {
+        if (ipc()) { window.ipc.postMessage(v ? "fullscreen:on" : "fullscreen:off"); return; }
+        const r = d.documentElement;
+        try {
+          if (v) (r.requestFullscreen || r.webkitRequestFullscreen)?.call(r)?.catch?.(() => {});
+          else if (el()) (d.exitFullscreen || d.webkitExitFullscreen)?.call(d)?.catch?.(() => {});
+        } catch {}
+      },
+    };
+  })();
+  window.CLFull = FULL;
+
+  // Two fingers on a view: tracks the pointers and reports pinch scale and midpoint movement.
+  function twoFinger(el, { start, move, end }) {
+    const pts = new Map(); let g = null;
+    const mid = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+    el.addEventListener("pointerdown", (ev) => { pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); if (pts.size === 2) { g = mid(); start(); } }, true);
+    el.addEventListener("pointermove", (ev) => {
+      if (!pts.has(ev.pointerId)) return;
+      pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (g && pts.size === 2) { const m = mid(); move(m.d / g.d, m.x - g.x, m.y - g.y); ev.stopImmediatePropagation(); }
+    }, true);
+    const up = (ev) => { pts.delete(ev.pointerId); if (g && pts.size < 2) { g = null; end?.(); } };
+    el.addEventListener("pointerup", up, true); el.addEventListener("pointercancel", up, true);
+    return () => pts.size;
+  }
+  const coarse = () => matchMedia("(any-pointer: coarse)").matches;
+
   // ---------- input ----------
   // Held keys and keys pressed since the last step. axis() reads arrows or WASD.
   function makeInput() {
@@ -151,6 +196,14 @@
       eng.dirty(true, "move");
     });
     cv.addEventListener("pointerup", () => { if (drag?.moved) eng.emit("moved"); drag = null; });
+    cv.addEventListener("pointercancel", () => { if (drag?.moved) eng.emit("moved"); drag = null; });
+    // Pinch zooms and two fingers pan. A one-finger drag that turns into a pinch stops moving the object.
+    let pz = null;
+    twoFinger(cv, {
+      start: () => { if (drag?.moved) eng.emit("moved"); drag = null; pz = { s: cam.s, x: cam.x, y: cam.y }; },
+      move: (k, dx, dy) => { cam.s = Math.min(240, Math.max(6, pz.s * k)); cam.x = pz.x - dx / cam.s; cam.y = pz.y + dy / cam.s; eng.dirty(false); },
+      end: () => { pz = null; },
+    });
     cv.addEventListener("wheel", (ev) => {
       ev.preventDefault();
       cam.s = Math.min(240, Math.max(6, cam.s * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
@@ -314,6 +367,19 @@
       }
       drag = null;
     });
+    el.addEventListener("pointercancel", () => { drag = null; });
+    // Pinch zooms and two fingers pan, the touch versions of the wheel and Shift + drag.
+    let pz = null;
+    twoFinger(el, {
+      start: () => { drag = null; pz = { dist: orbit.dist, tx: orbit.tx, ty: orbit.ty, tz: orbit.tz }; },
+      move: (k, dx, dy) => {
+        orbit.dist = Math.min(150, Math.max(1.5, pz.dist / k));
+        const kk = orbit.dist / 600, yv = orbit.yaw * RAD;
+        orbit.tx = pz.tx - dx * kk * Math.cos(yv); orbit.tz = pz.tz + dx * kk * Math.sin(yv); orbit.ty = pz.ty + dy * kk;
+        eng.emit("orbit"); eng.dirty(false);
+      },
+      end: () => { pz = null; },
+    });
     el.addEventListener("wheel", (ev) => {
       ev.preventDefault();
       orbit.dist = Math.min(150, Math.max(1.5, orbit.dist * (ev.deltaY < 0 ? 1 / 1.1 : 1.1)));
@@ -472,9 +538,15 @@
           <button type="button" class="gd-btn gd-btn--sm eng-play" data-eng="play"><span class="gd-btn__label">Play</span></button>
           <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary eng-pause" data-eng="pause" hidden><span class="gd-btn__label">Pause</span></button>
           <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary eng-stepf" data-eng="stepf" title="One step, 1/60 s" hidden><span class="gd-btn__label">Step</span></button>
+          <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary eng-fullbtn" data-eng="full" aria-pressed="false" title="Full view (F)"><span class="gd-btn__label">Full view</span></button>
         </header>
         <div class="eng-main">
-          <div class="eng-stage"><div class="eng-view"></div><div class="eng-hud mono" hidden></div></div>
+          <div class="eng-stage"><div class="eng-view"></div><div class="eng-hud mono" hidden></div>
+            <div class="eng-floatbar" hidden><button type="button" class="gd-btn gd-btn--sm eng-play" data-eng="play"><span class="gd-btn__label">Play</span></button><button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-eng="full"><span class="gd-btn__label">Exit full view</span></button></div>
+            <div class="eng-pad" hidden aria-label="Game keys">
+              <div class="eng-pad__dir"><button type="button" data-key="ArrowUp" aria-label="Up">&#9650;</button><button type="button" data-key="ArrowLeft" aria-label="Left">&#9664;</button><button type="button" data-key="ArrowRight" aria-label="Right">&#9654;</button><button type="button" data-key="ArrowDown" aria-label="Down">&#9660;</button></div>
+              <button type="button" class="eng-pad__act" data-key="Space">Space</button>
+            </div></div>
           <p class="eng-status t-small"></p>
         </div>
         <aside class="eng-side">
@@ -556,10 +628,13 @@
         const on = b.dataset.m === eng.project.mode;
         b.classList.toggle("gd-btn--secondary", !on); b.setAttribute("aria-pressed", on);
       });
-      const p = $(".eng-play");
-      p.querySelector(".gd-btn__label").textContent = eng.playing ? "Stop" : "Play";
-      p.classList.toggle("gd-btn--danger", eng.playing);
+      for (const p of host.querySelectorAll(".eng-play")) {
+        p.querySelector(".gd-btn__label").textContent = eng.playing ? "Stop" : "Play";
+        p.classList.toggle("gd-btn--danger", eng.playing);
+      }
       host.querySelector(".eng").classList.toggle("is-playing", eng.playing);
+      // On-screen game keys for touch screens while a scene plays.
+      $(".eng-pad").hidden = !(eng.playing && coarse());
       const pz = $(".eng-pause"), sf = $(".eng-stepf");
       pz.hidden = !eng.playing; sf.hidden = !(eng.playing && eng.paused);
       pz.querySelector(".gd-btn__label").textContent = eng.paused ? "Resume" : "Pause";
@@ -569,7 +644,9 @@
     }
     function renderStatus() {
       const n = eng.project.entities.length;
-      const s = eng.playing ? `${eng.paused ? "Paused" : "Playing"} · ${eng.time.toFixed(2)} s · ${n} object${n === 1 ? "" : "s"}` : `Editing · ${n} object${n === 1 ? "" : "s"} · ${eng.project.mode === "3d" ? "drag to orbit, Shift + drag to pan, wheel to zoom" : "drag to move, drag empty space to pan, wheel to zoom"}${eng.sel != null ? " · arrow keys nudge, Ctrl + D copies" : ""}`;
+      const s = eng.playing ? `${eng.paused ? "Paused" : "Playing"} · ${eng.time.toFixed(2)} s · ${n} object${n === 1 ? "" : "s"}` : `Editing · ${n} object${n === 1 ? "" : "s"} · ${coarse()
+        ? (eng.project.mode === "3d" ? "drag to orbit, two fingers to pan, pinch to zoom" : "drag to move, drag empty space to pan, pinch to zoom")
+        : (eng.project.mode === "3d" ? "drag to orbit, Shift + drag or two fingers to pan, wheel or pinch to zoom" : "drag to move, drag empty space to pan, wheel or pinch to zoom") + (eng.sel != null ? " · arrow keys nudge, Ctrl + D copies" : "")}`;
       const last = eng.logs[eng.logs.length - 1];
       $(".eng-status").innerHTML = `${esc(s)}${last ? ` · <span class="mono">${esc(last)}</span>` : ""}${err ? `<br><span class="err">${esc(err)}</span>` : info ? `<br><span>${esc(info)}</span>` : ""}`;
       info = "";
@@ -660,6 +737,7 @@
       if (a === "exit") { eng.stop(); clearTimeout(saveTimer); opt.save(eng.project); return opt.onExit(); }
       if (a === "mode") { eng.setMode(b.dataset.m); FX.sfx.select?.(); return; }
       if (a === "play") { eng.playing ? eng.stop() : eng.play(); b.blur(); return; }
+      if (a === "full") { setFull(!isFull()); b.blur(); return; }
       if (a === "undo") return eng.undo();
       if (a === "redo") return eng.redo();
       if (a === "add") { if (eng.playing) eng.stop(); eng.add({ shape: b.dataset.s }); flag("added"); FX.sfx.select?.(); renderInspector(); return; }
@@ -747,9 +825,39 @@
       }
     });
 
+    // Full view: the stage fills the screen with a small floating bar. It also asks for real
+    // full screen where the platform has it, and leaving real full screen leaves full view.
+    const engEl = host.querySelector(".eng");
+    const isFull = () => engEl.classList.contains("is-full");
+    function setFull(on) {
+      engEl.classList.toggle("is-full", on);
+      document.documentElement.classList.toggle("eng-full-open", on);
+      $(".eng-floatbar").hidden = !on;
+      host.querySelectorAll(".eng-fullbtn").forEach((b) => b.setAttribute("aria-pressed", on));
+      if (FULL.real() && FULL.on !== on) FULL.toggle(on);
+      eng.need = true; FX.sfx.select?.();
+    }
+    const offFull = FULL.onChange((on) => { if (!on && isFull()) setFull(false); });
+    // Touch game keys feed the same input as the keyboard.
+    const pad = $(".eng-pad");
+    const padKey = (ev, down) => {
+      const b = ev.target.closest("[data-key]"); if (!b || !eng.playing) return;
+      ev.preventDefault();
+      const k = b.dataset.key;
+      if (down) { if (!eng.input.held.has(k)) eng.input.fresh.add(k); eng.input.held.add(k); b.classList.add("is-down"); try { b.setPointerCapture(ev.pointerId); } catch {} }
+      else { eng.input.held.delete(k); b.classList.remove("is-down"); }
+    };
+    pad.addEventListener("pointerdown", (ev) => padKey(ev, true));
+    for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) pad.addEventListener(t, (ev) => padKey(ev, false));
+    pad.addEventListener("contextmenu", (ev) => ev.preventDefault());
+
     // Game keys go to the scene only while playing and not while typing.
     const typing = (t) => t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT");
     const kd = (ev) => {
+      if (!eng.playing && !typing(ev.target) && !ev.ctrlKey && !ev.metaKey && !ev.altKey && host.isConnected) {
+        if (ev.key === "Escape" && isFull() && eng.sel == null) { ev.preventDefault(); return setFull(false); }
+        if (ev.key === "f" || ev.key === "F") { ev.preventDefault(); return setFull(!isFull()); }
+      }
       if (!eng.playing || typing(ev.target)) {
         if (!eng.playing && !typing(ev.target) && ev.key === "Delete" && eng.sel) { ev.preventDefault(); eng.remove(eng.sel); }
         if (!eng.playing && !typing(ev.target) && eng.sel != null && host.isConnected) {
@@ -782,6 +890,7 @@
     function cleanup() {
       cancelAnimationFrame(raf); ro.disconnect();
       window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku);
+      offFull(); if (isFull()) setFull(false);
       eng.dispose();
     }
     eng.setMode(project.mode === "3d" ? "3d" : "2d").then(() => { all(); raf = requestAnimationFrame(loop); });

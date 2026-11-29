@@ -405,7 +405,7 @@ mark.miss--gap { display: inline-block; width: 0.55em; height: 1.05em; vertical-
 .eng-guide .gd-progress { margin: 2px 0; }
 
 @media (max-width: 900px) {
-  .eng { grid-template-columns: 1fr; grid-template-areas: "bar" "main" "side"; }
+  .eng { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "main" "side"; }
   .eng-stage { height: 52vh; }
 }
 @media (max-width: 520px) { .eng-cats { grid-template-columns: 1fr; } }
@@ -660,7 +660,7 @@ button.track-unit:disabled { cursor: default; background: none; }
 .eng[data-kit="cnc"] .eng-kbtn:active { transform: translateY(3px); box-shadow: inset 0 1px 0 rgba(255,255,255,.4); }
 .eng[data-kit="cnc"] .eng-status { color: #c9ced4; }
 @media (max-width: 900px) {
-  .eng[data-kit="mech"], .eng[data-kit="cnc"] { grid-template-columns: 1fr; grid-template-areas: "bar" "main" "side"; padding: var(--space-2); }
+  .eng[data-kit="mech"], .eng[data-kit="cnc"] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "main" "side"; padding: var(--space-2); }
 }
 .eng[data-kit="mech"] .eng-tabs { background: #e9e4d4; box-shadow: 0 2px 0 #b9b19a; }
 .eng[data-kit="mech"] .eng-tab { color: #5c6066; }
@@ -678,3 +678,47 @@ button.track-unit:disabled { cursor: default; background: none; }
 .ws-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 640px) { .ws-item { grid-template-columns: auto 1fr; } .ws-acts { grid-column: 1 / -1; justify-content: flex-start; } }
 .ws-add.is-drop { outline: 3px dashed var(--sky-500); outline-offset: 4px; }
+
+/* ---------- every device: small screens, touch and full view ---------- */
+.eng > *, .eng-bar > *, .eng-kitbar > * { min-width: 0; }
+.eng-kfield select, .eng-role select { max-width: 100%; }
+@media (max-width: 520px) {
+  .eng-title { flex-basis: 100%; min-width: 0; }
+  .eng-kitbar { width: 100%; }
+  .eng-kfield { flex: 1 1 40%; }
+  .eng-kfield select { width: 100%; }
+  .eng-stage { height: 56vh; min-height: 280px; }
+}
+/* Fingers need bigger targets than a mouse (WCAG 2.5.5 asks for 44 px). */
+@media (any-pointer: coarse) {
+  .eng-tab, .eng-kbtn, .eng-kfield select, .eng-item, .eng .link-btn, .eng-field input, .eng-field select { min-height: 44px; }
+  .eng .link-btn { display: inline-flex; align-items: center; }
+  .ws-pick input { width: 28px; height: 28px; }
+}
+
+.eng-floatbar { position: absolute; top: 10px; right: 10px; z-index: 3; display: flex; gap: 6px; }
+.eng-floatbar[hidden] { display: none; }
+.eng.is-full { position: fixed; inset: 0; z-index: 50; margin: 0; padding: 0; border-radius: 0; display: block; background: #111; }
+.eng.is-full > .eng-bar, .eng.is-full > .eng-side, .eng.is-full .eng-status { display: none; }
+.eng.is-full .eng-main { height: 100%; }
+.eng.is-full .eng-stage { height: 100%; min-height: 0; border-radius: 0; border: 0; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+.eng.is-full .eng-floatbar { top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); }
+html.eng-full-open, html.eng-full-open body { overflow: hidden; }
+
+.eng-pad { position: absolute; inset: auto 12px calc(12px + env(safe-area-inset-bottom)) 12px; z-index: 3; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; }
+.eng-pad[hidden] { display: none; }
+.eng-pad button { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  font: 800 18px/1 var(--font-round); color: var(--ink); background: rgba(255,250,240,.82); border: 2px solid var(--line); border-radius: 14px; box-shadow: 0 3px 0 var(--line); }
+.eng-pad button.is-down { transform: translateY(3px); box-shadow: none; background: var(--sun-400); }
+.eng-pad__dir { display: grid; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(3, 56px); }
+.eng-pad__dir [data-key=ArrowUp] { grid-area: 1 / 2; }
+.eng-pad__dir [data-key=ArrowLeft] { grid-area: 2 / 1; }
+.eng-pad__dir [data-key=ArrowRight] { grid-area: 2 / 3; }
+.eng-pad__dir [data-key=ArrowDown] { grid-area: 3 / 2; }
+.eng-pad__act { width: 96px; height: 72px; border-radius: 36px !important; }
+.eng.is-full .eng-hud { top: calc(64px + env(safe-area-inset-top)); }
+@media (any-pointer: coarse) {
+  .gd-btn--sm, .icon-btn, .gd-toggle, .link-btn, .eng-role select, select { min-height: 44px; }
+  .icon-btn { min-width: 44px; }
+}
+@media (max-width: 520px) { .topbar { flex-wrap: wrap; row-gap: var(--space-2); } .topbar .chips { margin-left: auto; } }

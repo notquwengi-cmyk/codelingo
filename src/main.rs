@@ -1239,12 +1239,14 @@ fn main() {
 mod window {
     use tao::dpi::LogicalSize;
     use tao::event::{Event, WindowEvent};
-    use tao::event_loop::{ControlFlow, EventLoop};
-    use tao::window::WindowBuilder;
+    use tao::event_loop::{ControlFlow, EventLoopBuilder};
+    use tao::window::{Fullscreen, WindowBuilder};
     use wry::WebViewBuilder;
 
     pub fn run(url: &str) {
-        let event_loop = EventLoop::new();
+        // The page asks for full screen with window.ipc.postMessage("fullscreen:on" | "fullscreen:off").
+        let event_loop = EventLoopBuilder::<bool>::with_user_event().build();
+        let proxy = event_loop.create_proxy();
         #[allow(unused_mut)]
         let mut builder = WindowBuilder::new()
             .with_title("Codelingo")
@@ -1265,15 +1267,24 @@ mod window {
         let window = builder
             .build(&event_loop)
             .expect("could not open the window");
-        let _view = WebViewBuilder::new()
+        let view = WebViewBuilder::new()
             .with_url(url)
             .with_devtools(cfg!(debug_assertions))
+            .with_ipc_handler(move |req| {
+                let on = match req.body().as_str() { "fullscreen:on" => true, "fullscreen:off" => false, _ => return };
+                let _ = proxy.send_event(on);
+            })
             .build(&window)
             .expect("could not start WebView2. Install the Microsoft Edge WebView2 Runtime.");
         event_loop.run(move |event, _, flow| {
             *flow = ControlFlow::Wait;
-            if let Event::WindowEvent { event: WindowEvent::CloseRequested, .. } = event {
-                *flow = ControlFlow::Exit;
+            match event {
+                Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *flow = ControlFlow::Exit,
+                Event::UserEvent(on) => {
+                    window.set_fullscreen(if on { Some(Fullscreen::Borderless(None)) } else { None });
+                    let _ = view.evaluate_script(&format!("window.__clFull && window.__clFull({on})"));
+                }
+                _ => {}
             }
         });
     }
