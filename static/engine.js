@@ -5,7 +5,9 @@
 (() => {
   "use strict";
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  // Colours come from the open engine's own element, so each field's look reaches the canvas too.
+  let cssRoot = null;
+  const css = (name) => getComputedStyle(cssRoot && cssRoot.isConnected ? cssRoot : document.documentElement).getPropertyValue(name).trim();
   const FX = window.FX || { sfx: new Proxy({}, { get: () => () => {} }) };
   const RAD = Math.PI / 180;
   const SHAPES = ["box", "sphere", "cylinder", "plane"];
@@ -455,11 +457,12 @@
     let err = "", raf = 0;
 
     host.innerHTML = `
-      <div class="eng">
+      <div class="eng" data-kit="${esc(opt.category.id)}">
         <header class="eng-bar">
           <button type="button" class="icon-btn" data-eng="exit" aria-label="Back to engines"><svg class="gd-icon" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <div class="eng-title"><p class="t-small">${esc(opt.category.name)}</p>
             <label class="eng-role"><span class="sr-only">Role</span><select data-eng="role">${opt.roles.map((r) => `<option ${r.name === opt.role ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select></label></div>
+          <div class="eng-kitbar" role="toolbar" aria-label="Field tools" hidden></div>
           <div class="eng-seg" role="group" aria-label="View">
             <button type="button" class="gd-btn gd-btn--sm" data-eng="mode" data-m="2d"><span class="gd-btn__label">2D</span></button>
             <button type="button" class="gd-btn gd-btn--sm" data-eng="mode" data-m="3d"><span class="gd-btn__label">3D</span></button>
@@ -481,7 +484,7 @@
           <section class="gd-card"><h3 class="gd-card__title">Objects</h3><div class="gd-card__body">
             <div class="eng-add">${SHAPES.map((s) => `<button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-eng="add" data-s="${s}"><span class="gd-btn__label">${s[0].toUpperCase() + s.slice(1)}</span></button>`).join("")}</div>
             <ul class="eng-list"></ul>
-            <div class="eng-row"><button type="button" class="link-btn" data-eng="example">Load the example game</button><button type="button" class="link-btn" data-eng="clear">Clear the scene</button></div>
+            <div class="eng-row"><button type="button" class="link-btn" data-eng="example">${esc(kit?.example?.label || "Load the example game")}</button><button type="button" class="link-btn" data-eng="clear">Clear the scene</button></div>
             <div class="eng-row"><button type="button" class="link-btn" data-eng="export">Save scene file</button><button type="button" class="link-btn" data-eng="import">Open scene file</button><button type="button" class="link-btn" data-eng="shot">Save picture</button><input type="file" accept=".json,application/json" hidden data-eng-file></div>
           </div></section>
           <section class="gd-card eng-insp"><h3 class="gd-card__title">Inspector</h3><div class="gd-card__body"></div></section>
@@ -495,7 +498,10 @@
         </aside>
       </div>`;
     const $ = (s) => host.querySelector(s);
+    cssRoot = $(".eng");
     eng.mount($(".eng-view"));
+    // A kit's own toolbar: field tools that sit in the header next to the view switch.
+    eng.toolbar = (html) => { const k = $(".eng-kitbar"); k.innerHTML = html; k.hidden = !html; return k; };
 
     let saveTimer = 0;
     const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => opt.save(eng.project), 700); };
@@ -671,9 +677,9 @@
         FX.sfx.tap?.(); return;
       }
       if (a === "example") {
-        if (eng.project.entities.length && !confirm("Replace this scene with the example game?")) return;
+        if (eng.project.entities.length && !confirm(`Replace this scene with ${kit?.example ? "the starting scene" : "the example game"}?`)) return;
         eng.stop();
-        const ex = EXAMPLE(); eng.project.entities = ex.entities; eng.select(null); eng.dirty(true, "example"); all(); return;
+        const ex = kit?.example ? { entities: kit.example.make().map(makeEntity) } : EXAMPLE(); eng.project.entities = ex.entities; eng.select(null); eng.dirty(true, "example"); all(); return;
       }
       if (a === "clear") { if (!eng.project.entities.length || !confirm("Remove every object from this scene?")) return; eng.stop(); eng.project.entities = []; eng.select(null); eng.dirty(true, "clear"); all(); }
     });
@@ -701,6 +707,9 @@
         eng.project.entities = list.filter((o) => o && typeof o === "object").slice(0, 2000).map((o) => {
           const p = { name: String(o.name || "").slice(0, 60), shape: SHAPES.includes(o.shape) ? o.shape : "box", color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : PALETTE[0], script: typeof o.script === "string" ? o.script : "" };
           for (const k of NUM) if (Number.isFinite(+o[k])) p[k] = +o[k];
+          // A field part (a beam, a gear) keeps its numbers: plain values only.
+          if (o.part && typeof o.part === "object" && typeof o.part.type === "string") p.part = Object.fromEntries(Object.entries(o.part).filter(([, v]) => typeof v === "string" || Number.isFinite(v)).slice(0, 20));
+          if (typeof o.partOf === "string") p.partOf = o.partOf.slice(0, 60);
           return makeEntity(p);
         });
         if (data?.mode === "3d" || data?.mode === "2d") eng.setMode(data.mode);
@@ -768,7 +777,11 @@
       eng.dispose();
     }
     eng.setMode(project.mode === "3d" ? "3d" : "2d").then(() => { all(); raf = requestAnimationFrame(loop); });
+    eng.importScene = importScene;
+    eng.makeEntity = makeEntity;
     kit?.mount?.(eng, host, opt);
+    // A file opened from the workshop: scenes load here, other kinds go to the field's own opener.
+    if (opt.open?.file) (opt.open.kind === "scene" ? importScene : eng.openFile)?.(opt.open.file, opt.open.kind);
     return eng;
   }
 

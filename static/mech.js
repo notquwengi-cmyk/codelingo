@@ -952,6 +952,86 @@
   ];
 
   // ---------- mount ----------
+  // ---------- field tools: parts with live readouts ----------
+  // A part is a main object with a `part` record (its numbers) plus helper objects tied to it
+  // by `partOf`. The readouts use the same sourced formulas as the lessons and calculators.
+  // Drawn in the front view: a beam at 1 square = 0.5 m, gears, shafts and bolts at 1 square = 40 mm.
+  const PART_DEF = {
+    beam: { name: "Beam", f: [["L", "Span L (m)"], ["P", "Load P (kN)"], ["a", "Load from the left support a (m)"], ["b", "Section width b (mm)"], ["h", "Section height h (mm)"], ["E", "E (GPa): steel 200"]],
+      src: `Reactions from ΣF = 0 and ΣM = 0 (${SRC.os1} 12.2). σ = Mc/I = 6M/(bh²). Centre deflection PL³/(48EI): StrengthBook Appendix B. A36 yield 250 MPa (${SRC.wiki}: A36 steel)`,
+      def: { L: 4, P: 10, a: 2, b: 50, h: 100, E: 200 } },
+    gears: { name: "Gear pair", f: [["z1", "Driver teeth"], ["z2", "Driven teeth"], ["m", "Module m (mm)"], ["n", "Driver speed (rpm)"], ["T", "Driver torque (N·m)"]],
+      src: "Ratio = driven / driver teeth (Firgelli; Wikipedia: Gear train). Pitch diameter d = m × z (Firgelli). No losses.",
+      def: { z1: 20, z2: 60, m: 2, n: 1200, T: 30 } },
+    shaft: { name: "Shaft", f: [["D", "Diameter D (mm)"], ["T", "Torque T (N·m)"], ["Lm", "Length (mm)"]],
+      src: `τ = 16T / (πD³) for a solid round shaft (${SRC.wiki}: Torsion (mechanics))`, def: { D: 50, T: 1000, Lm: 300 } },
+    bolt: { name: "Bolt", f: [["d", "Diameter d (mm)"], ["F", "Preload F (kN)"], ["K", "Nut factor K (dry about 0.2)"]],
+      src: `T = K·F·d (${SRC.et}). Class 8.8: 800 MPa tensile, 640 MPa yield (TR Fastenings)`, def: { d: 10, F: 20, K: 0.2 } },
+  };
+  const BEAM_S = 0.5, GEAR_S = 40; // metres per square, millimetres per square
+  // The objects that draw a part, at a given origin. Returns plain records for makeEntity.
+  function partObjects(type, tag, v) {
+    const of = { partOf: tag }, ox = v.ox || 0, oy = v.oy || 0;
+    if (type === "beam") {
+      const w = v.L / BEAM_S, ax = ox - w / 2 + v.a / BEAM_S;
+      return [
+        { name: tag, shape: "box", color: "#8f8068", x: ox, y: oy, sx: w, sy: Math.max(0.2, v.h / 250), sz: 1, part: { type, ...v } },
+        { name: `${tag} support A`, shape: "box", color: "#2f86cf", x: ox - w / 2, y: oy - 0.55, sx: 0.5, sy: 0.5, sz: 1, rz: 45, ...of },
+        { name: `${tag} support B`, shape: "box", color: "#2f86cf", x: ox + w / 2, y: oy - 0.55, sx: 0.5, sy: 0.5, sz: 1, rz: 45, ...of },
+        { name: `${tag} load`, shape: "box", color: "#db4453", x: ax, y: oy + 1.1, sx: 0.25, sy: 1.4, sz: 0.25, ...of },
+      ];
+    }
+    if (type === "gears") {
+      const d1 = v.m * v.z1 / GEAR_S, d2 = v.m * v.z2 / GEAR_S, c = (d1 + d2) / 2;
+      const spin = `const g = world.find("${tag}").part;\n`;
+      const mark = (gear) => `const g = world.find("${gear}"), t = g.rz * Math.PI / 180, r = g.sx * 0.38;\nself.x = g.x + r * Math.cos(t); self.y = g.y + r * Math.sin(t); self.rz = g.rz;`;
+      return [
+        { name: tag, shape: "sphere", color: "#ffc21a", x: ox - c / 2, y: oy, sx: d1, sy: d1, sz: 0.4, part: { type, ...v },
+          script: "// Shown at 1/100 of the real speed.\nself.rz -= self.part.n * 6 * dt / 100;" },
+        { name: `${tag} driven`, shape: "sphere", color: "#c8410c", x: ox + c / 2, y: oy, sx: d2, sy: d2, sz: 0.4, ...of,
+          script: spin + "// Driven gear: turns the other way, slower by z1/z2.\nself.rz += g.n * g.z1 / g.z2 * 6 * dt / 100;" },
+        { name: `${tag} mark A`, shape: "box", color: "#2e2a24", x: ox - c / 2 + d1 * 0.38, y: oy, sx: 0.3, sy: 0.3, sz: 0.5, ...of, script: mark(tag) },
+        { name: `${tag} mark B`, shape: "box", color: "#2e2a24", x: ox + c / 2 + d2 * 0.38, y: oy, sx: 0.3, sy: 0.3, sz: 0.5, ...of, script: mark(`${tag} driven`) },
+      ];
+    }
+    if (type === "shaft") return [{ name: tag, shape: "box", color: "#8f8068", x: ox, y: oy, sx: v.Lm / GEAR_S, sy: v.D / GEAR_S, sz: v.D / GEAR_S, part: { type, ...v } }];
+    if (type === "bolt") return [
+      { name: tag, shape: "box", color: "#8f8068", x: ox, y: oy, sx: v.d / GEAR_S * 2, sy: v.d * 4 / GEAR_S, sz: v.d / GEAR_S * 2, part: { type, ...v } },
+      { name: `${tag} head`, shape: "box", color: "#645b4e", x: ox, y: oy + v.d * 2 / GEAR_S + 0.3, sx: v.d * 3.4 / GEAR_S, sy: 0.6, sz: v.d * 3.4 / GEAR_S, ...of },
+    ];
+    return [];
+  }
+  // Readouts for one part. `a` (beam) comes from where the load object sits, so dragging it updates them.
+  function partReadout(type, v) {
+    if (type === "beam") {
+      const L = v.L, a = Math.min(Math.max(v.a, 0), L), P = v.P * 1000, R1 = P * (L - a) / L, R2 = P * a / L, M = R1 * a;
+      const I = v.b * v.h ** 3 / 12, s = 6 * M * 1000 / (v.b * v.h * v.h), centre = Math.abs(a - L / 2) < 1e-6;
+      const out = [`Load at a = ${fx(a, 2)} m of ${fx(L, 2)} m`, `Reactions: left ${fx(R1 / 1000, 2)} kN, right ${fx(R2 / 1000, 2)} kN`,
+        `Biggest bending moment = R₁ × a = ${fx(M / 1000, 2)} kN·m`, `Bending stress = 6M / (b·h²) = ${fx(s, 1)} MPa`,
+        `Factor of safety against A36 yield (250 MPa) = ${fx(250 / s, 2)}`];
+      out.push(centre ? `Centre deflection = PL³ / (48EI) = ${fx(P * (L * 1000) ** 3 / (48 * v.E * 1000 * I), 2)} mm` : "Deflection: the sourced formula is for a centre load only. Put the load at L/2 to see it.");
+      if (s > 250) out.push("Over yield: this beam bends for good.");
+      return out;
+    }
+    if (type === "gears") {
+      const r = v.z2 / v.z1, d1 = v.m * v.z1, d2 = v.m * v.z2;
+      return [`Ratio ${fx(r, 3)}:1`, `Pitch diameters ${fx(d1, 1)} mm and ${fx(d2, 1)} mm, centres ${fx((d1 + d2) / 2, 1)} mm apart`,
+        `Output ${fx(v.n / r, 1)} rpm at ${fx(v.T * r, 1)} N·m, turning the other way`, `Power ${fx(v.T * v.n * 2 * PI / 60000, 2)} kW on both sides`, "Press Play to watch them turn at 1/100 speed."];
+    }
+    if (type === "shaft") {
+      const t = 16 * v.T * 1000 / (PI * v.D ** 3);
+      return [`Shear stress τ = 16T / (πD³) = ${fx(t, 1)} MPa`, `Double the diameter and τ drops 8 times.`];
+    }
+    if (type === "bolt") {
+      const T = v.K * v.F * v.d, A = PI * v.d * v.d / 4, s = v.F * 1000 / A;
+      return [`Tightening torque T = ${fx(T, 1)} N·m`, `Stress on the plain shank = ${fx(s, 0)} MPa (the thread is thinner, so higher there)`,
+        s > 640 ? "Above class 8.8 yield (640 MPa) even on the shank." : `Shank stress is ${fx(s / 640 * 100, 0)}% of class 8.8 yield.`, "Torque only sets preload to within about ±25%."];
+    }
+    return [];
+  }
+  // The starting scene: a loaded beam and a gear pair.
+  const startScene = () => [...partObjects("beam", "beam1", { ...PART_DEF.beam.def, ox: 0, oy: 2.5 }), ...partObjects("gears", "gears1", { ...PART_DEF.gears.def, ox: 0, oy: -3 })];
+
   function mount(eng, host, opt) {
     const P = (eng.project.mech ||= {});
     P.done ||= {};
@@ -962,6 +1042,7 @@
     const wrap = document.createElement("div");
     wrap.innerHTML = `
       <section class="gd-card cnc-card"><div class="gd-card__body cnc-lessons"></div></section>
+      <section class="gd-card cnc-card"><div class="gd-card__body"><h2 class="gd-card__title t-heading">Parts</h2><div class="mech-parts"></div></div></section>
       <section class="gd-card cnc-card"><div class="gd-card__body">
         <h2 class="gd-card__title t-heading">Calculators</h2>
         <label class="eng-field">Formula<select data-mc="pick">${CALC.map((c) => `<option value="${c.id}" ${c.id === P.calc ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
@@ -972,7 +1053,7 @@
     const panes = [...wrap.children].map((card) => { const d = document.createElement("div"); d.appendChild(card); return d; });
     if (eng.addTab) {
       eng.holdTab = true;
-      [["mechlessons", "Lessons"], ["mechcalc", "Calculators"]].forEach(([id, label], i) => eng.addTab(id, label, panes[i], i === 0));
+      [["mechlessons", "Lessons"], ["mechparts", "Parts"], ["mechcalc", "Calculators"]].forEach(([id, label], i) => eng.addTab(id, label, panes[i], i === 0));
     } else { wrap.className = "cnc-kit"; panes.forEach((d) => wrap.appendChild(d)); guide?.after(wrap); }
     const $ = (s) => { for (const d of panes) { const e = d.querySelector(s); if (e) return e; } return null; };
     const on = (ev, fn) => panes.forEach((d) => d.addEventListener(ev, fn));
@@ -1000,6 +1081,84 @@
       else if (ev.target.dataset.mf) calc();
     });
     on("input", (ev) => { if (ev.target.dataset.mf) calc(); });
+
+    // ---------- field tools ----------
+    // Parts go in from the toolbar; the Parts tab edits the selected one and shows its readouts.
+    const ents = () => eng.project.entities;
+    const mainOf = (e) => e && (e.part ? e : ents().find((x) => x.part && x.name === e.partOf));
+    const tagFor = (type) => { let i = 1; while (ents().some((e) => e.name === `${type}${i}`)) i++; return `${type}${i}`; };
+    function addPart(type) {
+      eng.stop?.();
+      const n = ents().filter((e) => e.part).length, tag = tagFor(type);
+      const v = { ...PART_DEF[type].def, ox: ((n % 3) - 1) * 7, oy: n % 2 ? -3 : 3 };
+      let first = null;
+      for (const o of partObjects(type, tag, v)) { const e = eng.add(o); first ||= e; }
+      eng.select(first.id); renderParts(); sfx("select");
+    }
+    // Rebuild a part's objects from its numbers, keeping its name and place.
+    function rebuild(main) {
+      const tag = main.name, { type, ...v } = main.part, sel = eng.sel;
+      eng.project.entities = ents().filter((e) => e !== main && e.partOf !== tag);
+      const fresh = partObjects(type, tag, v).map(eng.makeEntity);
+      fresh[0].id = main.id;
+      eng.project.entities.push(...fresh);
+      eng.select(sel); eng.dirty(true, "part");
+    }
+    // A beam's load position comes from where its load object sits.
+    function syncLoads() {
+      for (const m of ents()) {
+        if (m.part?.type !== "beam") continue;
+        const load = ents().find((e) => e.name === `${m.name} load`);
+        if (!load) continue;
+        const a = Math.min(Math.max((load.x - (m.x - m.sx / 2)) * BEAM_S, 0), m.part.L);
+        m.part.a = Math.round(a * 100) / 100;
+      }
+    }
+    function renderParts() {
+      const box = $(".mech-parts"); if (!box) return;
+      syncLoads();
+      const m = mainOf(eng.get(eng.sel));
+      const list = ents().filter((e) => e.part);
+      if (!m) {
+        box.innerHTML = `<p class="t-small">${list.length ? "Select a part in the scene or the list below to see its numbers." : "No parts yet. Add one from the toolbar above the view, or load the starting scene from the Objects tab."}</p>
+          ${list.length ? `<ul class="mech-plist">${list.map((e) => `<li><button type="button" class="link-btn" data-mp-sel="${e.id}">${esc(e.name)} · ${esc(PART_DEF[e.part.type]?.name || e.part.type)}</button></li>`).join("")}</ul>` : ""}`;
+        return;
+      }
+      const d = PART_DEF[m.part.type];
+      const typing = box.contains(document.activeElement) && document.activeElement.dataset.pf;
+      if (!typing || box.dataset.for !== String(m.id)) {
+        box.dataset.for = m.id;
+        box.innerHTML = `<p class="t-heading">${esc(m.name)} · ${esc(d.name)}</p>
+          <div class="cnc-row mech-fields">${d.f.map(([k, label]) => `<label class="eng-field">${esc(label)}<input type="number" step="any" value="${m.part[k]}" data-pf="${k}"></label>`).join("")}</div>
+          <div class="mech-readout mono" aria-live="polite"></div>
+          <p class="t-small">Source: ${esc(d.src)}</p>
+          ${m.part.type === "beam" ? `<p class="t-small">Drag the red load along the beam and watch the numbers change. 1 square = ${BEAM_S} m.</p>` : `<p class="t-small">1 square = ${GEAR_S} mm.</p>`}`;
+      } else for (const i of box.querySelectorAll("[data-pf]")) if (i !== document.activeElement) i.value = m.part[i.dataset.pf];
+      box.querySelector(".mech-readout").innerHTML = partReadout(m.part.type, m.part).map((t) => `<p>${esc(t)}</p>`).join("");
+    }
+    on("input", (ev) => {
+      const k = ev.target.dataset.pf; if (!k) return;
+      const m = mainOf(eng.get(eng.sel)), n = parseFloat(ev.target.value);
+      if (!m || !isFinite(n) || n <= 0) return;
+      if (m.part.type === "gears" && (k === "z1" || k === "z2") && n < 6) return;
+      // Keep the part where it was dragged to.
+      const at = partObjects(m.part.type, m.name, m.part)[0];
+      m.part.ox = (m.part.ox || 0) + m.x - at.x; m.part.oy = (m.part.oy || 0) + m.y - at.y;
+      m.part[k] = n;
+      if (m.part.type === "beam") m.part.a = Math.min(m.part.a, m.part.L);
+      clearTimeout(rebuild._t); rebuild._t = setTimeout(() => { rebuild(m); renderParts(); }, 250);
+      renderParts();
+    });
+    on("click", (ev) => { const b = ev.target.closest("[data-mp-sel]"); if (b) { eng.select(+b.dataset.mpSel); sfx("select"); } });
+    const bar = eng.toolbar?.(`<span class="eng-kitlabel">Add</span>${Object.entries(PART_DEF).map(([t, d]) => `<button type="button" class="eng-kbtn" data-mp-add="${t}">${esc(d.name)}</button>`).join("")}`);
+    bar?.addEventListener("click", (ev) => { const b = ev.target.closest("[data-mp-add]"); if (b) addPart(b.dataset.mpAdd); });
+    for (const ev of ["select", "moved", "change", "stop"]) eng.on(ev, () => renderParts());
+    // A new scene starts with a loaded beam and a gear pair.
+    if (!P.started) {
+      P.started = 1;
+      if (!ents().length && eng.makeEntity) { eng.project.entities = startScene().map(eng.makeEntity); eng.select(null); eng.dirty(true, "start"); }
+    }
+    renderParts();
 
     // ---------- lessons card ----------
     function renderLessons() {
@@ -1120,6 +1279,8 @@
     mount,
     unitsFor,
     trackUnits,
+    // The Objects tab's starting scene: a loaded beam and a gear pair.
+    example: { label: "Load the starting scene (beam and gears)", make: startScene },
     // "Before you start" for new learners: the intro video and six units from scratch.
     beginner: { key: BEGIN_KEY, video: "mech-intro", length: "1 min 9 s",
       // The video's words, for "Read it instead". Same text and sources as on screen.
@@ -1134,6 +1295,6 @@
         ["p", "Measure the force. Check the units. Lock out first. Every beginner lesson builds on these three."],
       ],
       titles: BEGIN.map((u) => [u.title, u.sub]), units: beginnerUnits },
-    _test: { CODE, CODE_BR, unitsFor, trackUnits, ROLES, CORE, BR, GEN, CALC, fresh, BEGIN, beginnerUnits },
+    _test: { partObjects, partReadout, PART_DEF, startScene, CODE, CODE_BR, unitsFor, trackUnits, ROLES, CORE, BR, GEN, CALC, fresh, BEGIN, beginnerUnits },
   };
 })();

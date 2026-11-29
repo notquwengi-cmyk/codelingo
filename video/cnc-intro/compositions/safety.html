@@ -1,0 +1,82 @@
+<template>
+<style>
+#root{position:absolute;inset:0;background:#f4efe4;font-family:Nunito;color:#2e2a24;overflow:hidden}
+.dia{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.line{position:absolute;left:140px;top:104px;width:1640px;font:800 72px/1.12 Nunito;color:#2e2a24}
+.line span{display:inline-block}
+.hl{display:inline-block;background:#ffd75a;padding:0 16px;border-radius:14px}
+.src{position:absolute;left:140px;top:986px;width:1640px;font:800 30px/1.2 Nunito;color:#645b4e}
+.src span{display:inline-block}
+text{font-family:Nunito;font-weight:800}
+</style>
+<div id="root" data-composition-id="safety" data-width="1920" data-height="1080">
+<svg class="dia" viewBox="0 0 1920 1080"><g id="safety-mach">
+<rect id="safety-mfill" x="240" y="300" width="880" height="540" rx="18" fill="#fffaf0" opacity="0"/>
+<rect id="safety-mbody" x="240" y="300" width="880" height="540" rx="18" fill="none" stroke="#2e2a24" stroke-width="6" pathLength="1" stroke-dasharray="1"/>
+<g id="safety-parts" opacity="0">
+<circle id="safety-light" cx="1040" cy="380" r="26" fill="#44a61c" stroke="#2e2a24" stroke-width="5"/>
+<text x="1040" y="452" font-size="28" fill="#645b4e" text-anchor="middle">RUN</text>
+<circle cx="860" cy="520" r="78" fill="#fffaf0" stroke="#2e2a24" stroke-width="6"/>
+<line x1="860" y1="520" x2="796" y2="560" stroke="#8f8068" stroke-width="3"/>
+<text x="860" y="640" font-size="28" fill="#645b4e" text-anchor="middle">Pressure</text>
+<line id="safety-needle" x1="860" y1="520" x2="912" y2="468" stroke="#c22a3a" stroke-width="7" stroke-linecap="round"/>
+<circle cx="860" cy="520" r="9" fill="#2e2a24"/>
+<circle id="safety-start" cx="620" cy="720" r="42" fill="#44a61c" stroke="#2e2a24" stroke-width="6"/>
+<text x="700" y="730" font-size="28" fill="#645b4e">START</text>
+<text id="safety-none" x="820" y="730" font-size="28" fill="#2e2a24" opacity="0">nothing starts</text>
+<rect x="1300" y="420" width="200" height="360" rx="14" fill="#fffaf0" stroke="#2e2a24" stroke-width="6"/>
+<text x="1400" y="470" font-size="28" fill="#645b4e" text-anchor="middle">ON</text>
+<text x="1400" y="756" font-size="28" fill="#645b4e" text-anchor="middle">OFF</text>
+<g id="safety-lever"><line x1="1400" y1="600" x2="1400" y2="510" stroke="#2e2a24" stroke-width="16" stroke-linecap="round"/><circle cx="1400" cy="510" r="18" fill="#2e2a24"/></g>
+<circle cx="1400" cy="600" r="14" fill="#e6ddca" stroke="#2e2a24" stroke-width="4"/>
+<rect x="1500" y="672" width="56" height="16" fill="#e6ddca" stroke="#2e2a24" stroke-width="4"/>
+</g>
+<g id="safety-lock" opacity="0">
+<path d="M1530 700 V660 a26 26 0 0 1 52 0 V700" fill="none" stroke="#2e2a24" stroke-width="10"/>
+<rect x="1514" y="696" width="84" height="74" rx="10" fill="#2e2a24"/>
+<circle cx="1556" cy="728" r="8" fill="#fffaf0"/>
+<line x1="1556" y1="770" x2="1556" y2="790" stroke="#2e2a24" stroke-width="3"/>
+<rect x="1480" y="790" width="190" height="86" rx="8" fill="#fffaf0" stroke="#2e2a24" stroke-width="5"/>
+<text x="1575" y="826" font-size="30" fill="#2e2a24" text-anchor="middle">DO NOT</text>
+<text x="1575" y="860" font-size="30" fill="#2e2a24" text-anchor="middle">OPERATE</text>
+</g></g></svg>
+<div id="safety-l1" class="clip line" data-hold data-start="0.3" data-duration="3.8"><span>Before you reach in, lock out its energy</span></div>
+<div id="safety-s1" class="clip src" data-hold data-start="4.2" data-duration="11.8"><span>OSHA 29 CFR 1910.147, the six lockout steps</span></div>
+<div id="safety-l2" class="clip line" data-hold data-start="12.0" data-duration="4.0"><span>A stop button is not a lock</span></div>
+<div id="safety-st0" class="clip" data-start="4.2" data-duration="11.8" style="position:absolute;left:140px;top:896px;font:800 38px/1 Nunito;color:#2e2a24"><span style="display:inline-block">1 Prepare</span></div>
+<div id="safety-st1" class="clip" data-start="5.6" data-duration="10.4" style="position:absolute;left:385px;top:896px;font:800 38px/1 Nunito;color:#2e2a24"><span style="display:inline-block">2 Shut down</span></div>
+<div id="safety-st2" class="clip" data-start="7.0" data-duration="9.0" style="position:absolute;left:673px;top:896px;font:800 38px/1 Nunito;color:#2e2a24"><span style="display:inline-block">3 Isolate</span></div>
+<div id="safety-st3" class="clip" data-start="8.4" data-duration="7.6" style="position:absolute;left:918px;top:896px;font:800 38px/1 Nunito;color:#2e2a24"><span style="display:inline-block">4 Lock out</span></div>
+<div id="safety-st4" class="clip" data-start="9.8" data-duration="6.2" style="position:absolute;left:1185px;top:896px;font:800 38px/1 Nunito;color:#2e2a24"><span style="display:inline-block">5 Relieve energy</span></div>
+<div id="safety-st5" class="clip" data-start="11.2" data-duration="4.8" style="position:absolute;left:1581px;top:896px;font:800 38px/1 Nunito;color:#2e2a24"><span style="display:inline-block">6 Verify</span></div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.fromTo("#safety-l1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},0.3);
+tl.to("#safety-l1 span",{opacity:0,duration:0.2,ease:"power1.in"},3.86);
+tl.fromTo("#safety-s1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},4.2);
+tl.fromTo("#safety-l2 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},12.0);
+tl.fromTo("#safety-st0 span",{y:24,opacity:0},{y:0,opacity:1,duration:0.35,ease:"power3.out"},4.2);
+tl.to("#safety-st0 span",{color:"#8f8068",duration:0.3},5.6);
+tl.fromTo("#safety-st1 span",{y:24,opacity:0},{y:0,opacity:1,duration:0.35,ease:"power3.out"},5.6);
+tl.to("#safety-st1 span",{color:"#8f8068",duration:0.3},7.0);
+tl.fromTo("#safety-st2 span",{y:24,opacity:0},{y:0,opacity:1,duration:0.35,ease:"power3.out"},7.0);
+tl.to("#safety-st2 span",{color:"#8f8068",duration:0.3},8.4);
+tl.fromTo("#safety-st3 span",{y:24,opacity:0},{y:0,opacity:1,duration:0.35,ease:"power3.out"},8.4);
+tl.to("#safety-st3 span",{color:"#8f8068",duration:0.3},9.8);
+tl.fromTo("#safety-st4 span",{y:24,opacity:0},{y:0,opacity:1,duration:0.35,ease:"power3.out"},9.8);
+tl.to("#safety-st4 span",{color:"#8f8068",duration:0.3},11.2);
+tl.fromTo("#safety-st5 span",{y:24,opacity:0},{y:0,opacity:1,duration:0.35,ease:"power3.out"},11.2);
+tl.fromTo("#safety-mbody",{attr:{"stroke-dashoffset":1}},{attr:{"stroke-dashoffset":0},duration:0.8,ease:"power2.inOut"},0.4);
+tl.fromTo("#safety-mfill",{opacity:0},{opacity:1,duration:0.4},0.9);
+tl.fromTo("#safety-parts",{opacity:0},{opacity:1,duration:0.4},1.1);
+tl.to("#safety-light",{attr:{fill:"#e6ddca"},duration:0.2},5.7);
+tl.fromTo("#safety-lever",{rotation:0},{rotation:180,svgOrigin:"1400 600",duration:0.6,ease:"power3.inOut"},7.1);
+tl.fromTo("#safety-lock",{opacity:0,y:-120},{opacity:1,y:0,duration:0.55,ease:"back.out(1.6)"},8.5);
+tl.fromTo("#safety-needle",{rotation:0},{rotation:-167,svgOrigin:"860 520",duration:1.0,ease:"power2.inOut"},9.9);
+tl.fromTo("#safety-start",{scale:1},{scale:0.86,svgOrigin:"620 720",duration:0.12,ease:"power2.in"},11.5);
+tl.to("#safety-start",{scale:1,svgOrigin:"620 720",duration:0.2,ease:"power2.out"},11.75);
+tl.fromTo("#safety-none",{opacity:0},{opacity:1,duration:0.25},11.9);
+window.__timelines["safety"] = tl;
+</script>
+</template>

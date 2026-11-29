@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1920, height=1080" />
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#f4efe4}
+#root{position:absolute;inset:0;background:#f4efe4}
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="68" data-width="1920" data-height="1080">
+<div id="hook" data-composition-id="hook" data-composition-src="compositions/hook.html" data-start="0" data-duration="10" data-track-index="0" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+<div id="units" data-composition-id="units" data-composition-src="compositions/units.html" data-start="10" data-duration="14" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+<div id="measure" data-composition-id="measure" data-composition-src="compositions/measure.html" data-start="24" data-duration="9" data-track-index="2" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+<div id="cut" data-composition-id="cut" data-composition-src="compositions/cut.html" data-start="33" data-duration="13" data-track-index="3" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+<div id="safety" data-composition-id="safety" data-composition-src="compositions/safety.html" data-start="46" data-duration="16" data-track-index="4" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+<div id="ending" data-composition-id="ending" data-composition-src="compositions/ending.html" data-start="62" data-duration="6" data-track-index="5" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+<!-- Sound effects: bundled Pixabay files (Pixabay Content License). Each peak lands one frame after its picture. -->
+<audio id="fx-0" class="clip" src="assets/sfx/whoosh-short.mp3" data-start="11.171" data-duration="0.575" data-volume="0.5" data-track-index="20"></audio><!-- units: dimension line -->
+<audio id="fx-1" class="clip" src="assets/sfx/pop.mp3" data-start="13.413" data-duration="0.72" data-volume="0.6" data-track-index="21"></audio><!-- units: 50.8 mm -->
+<audio id="fx-2" class="clip" src="assets/sfx/click.mp3" data-start="21.16" data-duration="0.366" data-volume="0.75" data-track-index="22"></audio><!-- units: 50.35 mark stops -->
+<audio id="fx-3" class="clip" src="assets/sfx/whoosh-short.mp3" data-start="24.371" data-duration="0.575" data-volume="0.5" data-track-index="23"></audio><!-- measure: jaw slides -->
+<audio id="fx-4" class="clip" src="assets/sfx/click.mp3" data-start="25.36" data-duration="0.366" data-volume="0.75" data-track-index="24"></audio><!-- measure: jaw closes -->
+<audio id="fx-5" class="clip" src="assets/sfx/pop.mp3" data-start="36.413" data-duration="0.72" data-volume="0.6" data-track-index="25"></audio><!-- cut: 4584 RPM -->
+<audio id="fx-6" class="clip" src="assets/sfx/whoosh-short.mp3" data-start="41.571" data-duration="0.575" data-volume="0.5" data-track-index="26"></audio><!-- cut: rapid move -->
+<audio id="fx-7" class="clip" src="assets/sfx/click.mp3" data-start="51.66" data-duration="0.366" data-volume="0.75" data-track-index="27"></audio><!-- safety: light goes off -->
+<audio id="fx-8" class="clip" src="assets/sfx/click.mp3" data-start="53.66" data-duration="0.366" data-volume="0.75" data-track-index="28"></audio><!-- safety: lever reaches OFF -->
+<audio id="fx-9" class="clip" src="assets/sfx/click.mp3" data-start="54.79" data-duration="0.366" data-volume="0.75" data-track-index="29"></audio><!-- safety: padlock lands -->
+<audio id="fx-10" class="clip" src="assets/sfx/key-press.mp3" data-start="57.577" data-duration="0.4" data-volume="1.6" data-track-index="30"></audio><!-- safety: start is pressed -->
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+window.__timelines["main"] = tl;
+</script>
+</body>
+</html>

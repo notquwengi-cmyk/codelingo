@@ -48,6 +48,9 @@ static VIDEOS: &[(&str, &str, &[u8])] = &[
     vid!("mech-intro.webm", "video/webm"),
     vid!("mech-intro.mp4", "video/mp4"),
     vid!("mech-intro.jpg", "image/jpeg"),
+    vid!("cnc-intro.webm", "video/webm"),
+    vid!("cnc-intro.mp4", "video/mp4"),
+    vid!("cnc-intro.jpg", "image/jpeg"),
     vid!("code-python.webm", "video/webm"),
     vid!("code-python.mp4", "video/mp4"),
     vid!("code-python.jpg", "image/jpeg"),
@@ -784,6 +787,72 @@ fn handle(mut req: Request, app: Arc<Mutex<App>>) {
             };
         }
         return err_reply(req, 400, "Bad model request");
+    }
+    // The workshop: files people add (CNC programs, models, scenes, machines), kept on
+    // this computer in data/workshop as <id>.bin with an <id>.json card beside it.
+    if let Some(rest) = path.strip_prefix("/api/workshop") {
+        let dir = app.lock().unwrap().data.join("workshop");
+        let rest = rest.trim_start_matches('/');
+        let (id, act) = rest.split_once('/').unwrap_or((rest, ""));
+        let good_id = id.len() == 16 && id.chars().all(|c| c.is_ascii_hexdigit());
+        if method == Method::Get && id.is_empty() {
+            let mut items: Vec<Value> = fs::read_dir(&dir).into_iter().flatten().flatten()
+                .filter(|e| e.path().extension().map_or(false, |x| x == "json"))
+                .filter_map(|e| fs::read_to_string(e.path()).ok())
+                .filter_map(|s| serde_json::from_str(&s).ok()).collect();
+            items.sort_by(|a, b| b["added"].as_u64().cmp(&a["added"].as_u64()));
+            return json_reply(req, json!({ "items": items }));
+        }
+        if method == Method::Post && id.is_empty() {
+            let kind = q.get("kind").cloned().unwrap_or_default();
+            let ext = q.get("ext").cloned().unwrap_or_default().to_lowercase();
+            let ok = match kind.as_str() {
+                "program" => ["nc", "tap", "gcode", "ngc", "txt"].contains(&ext.as_str()),
+                "model" => ext == "stl" || ext == "obj",
+                "scene" | "machine" => ext == "json",
+                _ => false,
+            };
+            if !ok { return err_reply(req, 400, "That kind of file can't go in the workshop"); }
+            let mut bytes = Vec::new();
+            let _ = req.as_reader().take((64 << 20) + 1).read_to_end(&mut bytes);
+            if bytes.is_empty() { return err_reply(req, 400, "The file is empty"); }
+            if bytes.len() > 64 << 20 { return err_reply(req, 400, "The file is over 64 MB"); }
+            let mut h: u64 = 0xcbf29ce484222325;
+            for b in kind.as_bytes().iter().chain(&bytes) { h = (h ^ *b as u64).wrapping_mul(0x100000001b3); }
+            let id = format!("{h:016x}");
+            let clip = |k: &str, n: usize| q.get(k).map(|s| s.chars().filter(|c| !c.is_control()).take(n).collect::<String>()).unwrap_or_default();
+            let field = clip("field", 40);
+            let name = clip("name", 80);
+            let name = if name.trim().is_empty() { "Untitled".to_string() } else { name };
+            let card = json!({
+                "id": id, "kind": kind, "ext": ext, "size": bytes.len(),
+                "name": name,
+                "note": clip("note", 400), "field": field,
+                "added": SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
+            });
+            let _ = fs::create_dir_all(&dir);
+            return if fs::write(dir.join(format!("{id}.bin")), &bytes).is_ok()
+                && fs::write(dir.join(format!("{id}.json")), card.to_string()).is_ok() {
+                json_reply(req, card)
+            } else {
+                err_reply(req, 500, "Couldn't save the file")
+            };
+        }
+        if method == Method::Get && good_id && act.is_empty() {
+            return match fs::read(dir.join(format!("{id}.bin"))) {
+                Ok(b) => {
+                    let h = Header::from_bytes("Content-Type", "application/octet-stream").unwrap();
+                    let _ = req.respond(Response::from_data(b).with_header(h));
+                }
+                Err(_) => err_reply(req, 404, "No such file in the workshop"),
+            };
+        }
+        if method == Method::Post && good_id && act == "delete" {
+            let _ = fs::remove_file(dir.join(format!("{id}.bin")));
+            let _ = fs::remove_file(dir.join(format!("{id}.json")));
+            return json_reply(req, json!({ "ok": true }));
+        }
+        return err_reply(req, 400, "Bad workshop request");
     }
     let mut body = String::new();
     if method == Method::Post {

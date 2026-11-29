@@ -1,0 +1,56 @@
+<template>
+<style>
+#root{position:absolute;inset:0;background:#f4efe4;font-family:Nunito;color:#2e2a24;overflow:hidden}
+.dia{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.line{position:absolute;left:140px;top:104px;width:1640px;font:800 72px/1.12 Nunito;color:#2e2a24}
+.line span{display:inline-block}
+.hl{display:inline-block;background:#ffd75a;padding:0 16px;border-radius:14px}
+.src{position:absolute;left:140px;top:986px;width:1640px;font:800 30px/1.2 Nunito;color:#645b4e}
+.src span{display:inline-block}
+text{font-family:Nunito;font-weight:800}
+</style>
+<div id="root" data-composition-id="cut" data-width="1920" data-height="1080">
+<svg class="dia" viewBox="0 0 1920 1080"><g id="cut-mill">
+<g id="cut-tool"><rect x="1180" y="250" width="200" height="150" rx="12" fill="#fffaf0" stroke="#2e2a24" stroke-width="6"/>
+<rect x="1240" y="400" width="80" height="70" fill="#e6ddca" stroke="#2e2a24" stroke-width="6"/>
+<rect x="1262" y="470" width="36" height="120" fill="#fffaf0" stroke="#2e2a24" stroke-width="6"/>
+<line x1="1262" y1="500" x2="1298" y2="530" stroke="#8f8068" stroke-width="3"/><line x1="1262" y1="530" x2="1298" y2="560" stroke="#8f8068" stroke-width="3"/></g>
+<rect x="1060" y="760" width="440" height="60" rx="6" fill="#e6ddca" stroke="#2e2a24" stroke-width="6"/>
+<rect x="1100" y="650" width="360" height="110" fill="#fffaf0" stroke="#2e2a24" stroke-width="6"/>
+<rect x="1080" y="690" width="22" height="70" fill="#e6ddca" stroke="#2e2a24" stroke-width="4"/>
+<rect x="1458" y="690" width="22" height="70" fill="#e6ddca" stroke="#2e2a24" stroke-width="4"/>
+</g><g id="cut-z" opacity="0"><line x1="1580" y1="620" x2="1580" y2="300" stroke="#2e2a24" stroke-width="6"/><polygon points="1580,280 1562,316 1598,316" fill="#2e2a24"/>
+<text x="1610" y="320" font-size="48" fill="#2e2a24">Z</text><text x="1610" y="370" font-size="30" fill="#645b4e">along the spindle</text></g>
+<g id="cut-rpm" opacity="0"><text x="140" y="440" font-size="52" fill="#2e2a24">RPM = 12 × SFM / (π × D)</text>
+<text x="140" y="520" font-size="44" fill="#645b4e">12 × 600 / (π × 0.5)</text>
+<rect id="cut-ans" x="134" y="552" width="300" height="76" rx="14" fill="#ffd75a" opacity="0"/>
+<text id="cut-anst" x="150" y="608" font-size="52" fill="#2e2a24" opacity="0">= 4584 RPM</text></g>
+<g id="cut-path" opacity="0"><line id="cut-g0" x1="1240" y1="420" x2="1240" y2="640" stroke="#8f8068" stroke-width="6" stroke-dasharray="18 14"/>
+<text x="760" y="520" font-size="40" fill="#645b4e">G00 rapid, in the air</text>
+<line id="cut-g1" x1="1280" y1="650" x2="1440" y2="650" stroke="#c22a3a" stroke-width="10" stroke-linecap="butt" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/>
+<text x="1100" y="900" font-size="40" fill="#c22a3a">G01 cuts at the feed rate F</text></g></svg>
+<div id="cut-l1" class="clip line" data-hold data-start="0.2" data-duration="6.0"><span>Spindle speed comes from cutting speed</span></div>
+<div id="cut-s1" class="clip src" data-hold data-start="0.2" data-duration="6.0"><span>UPenn formula. 600 SFM, 0.5 in cutter: 4584 RPM is computed</span></div>
+<div id="cut-l2" class="clip line" data-hold data-start="6.6" data-duration="6.4"><span>The program moves the tool</span></div>
+<div id="cut-s2" class="clip src" data-hold data-start="6.6" data-duration="6.4"><span>ISO 841 axes; LinuxCNC G0 and G1</span></div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.fromTo("#cut-l1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},0.2);
+tl.to("#cut-l1 span",{opacity:0,duration:0.2,ease:"power1.in"},5.96);
+tl.fromTo("#cut-s1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},0.2);
+tl.to("#cut-s1 span",{opacity:0,duration:0.2,ease:"power1.in"},5.96);
+tl.fromTo("#cut-l2 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},6.6);
+tl.fromTo("#cut-s2 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},6.6);
+tl.fromTo("#cut-rpm",{opacity:0},{opacity:1,duration:0.4},1.0);
+tl.fromTo("#cut-ans",{opacity:0,scale:0.94},{opacity:1,scale:1,transformOrigin:"0% 50%",duration:0.4,ease:"back.out(1.4)"},3.4);
+tl.fromTo("#cut-anst",{opacity:0},{opacity:1,duration:0.2},3.4);
+tl.to("#cut-rpm",{opacity:0,duration:0.3},6.2);
+tl.fromTo("#cut-z",{opacity:0},{opacity:1,duration:0.4},7.0);
+tl.fromTo("#cut-path",{opacity:0},{opacity:1,duration:0.4},8.4);
+tl.fromTo("#cut-tool",{x:0,y:-60},{x:0,y:70,duration:0.8,ease:"power2.inOut"},8.6);
+tl.to("#cut-tool",{x:160,duration:1.6,ease:"none"},10.2);
+tl.fromTo("#cut-g1",{attr:{"stroke-dashoffset":1}},{attr:{"stroke-dashoffset":0},duration:1.6,ease:"none"},10.2);
+window.__timelines["cut"] = tl;
+</script>
+</template>

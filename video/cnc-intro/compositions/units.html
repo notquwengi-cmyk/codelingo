@@ -1,0 +1,44 @@
+<template>
+<style>
+#root{position:absolute;inset:0;background:#f4efe4;font-family:Nunito;color:#2e2a24;overflow:hidden}
+.dia{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.line{position:absolute;left:140px;top:104px;width:1640px;font:800 72px/1.12 Nunito;color:#2e2a24}
+.line span{display:inline-block}
+.hl{display:inline-block;background:#ffd75a;padding:0 16px;border-radius:14px}
+.src{position:absolute;left:140px;top:986px;width:1640px;font:800 30px/1.2 Nunito;color:#645b4e}
+.src span{display:inline-block}
+text{font-family:Nunito;font-weight:800}
+</style>
+<div id="root" data-composition-id="units" data-width="1920" data-height="1080">
+<svg class="dia" viewBox="0 0 1920 1080"><g id="units-part"><rect x="300" y="420" width="760" height="200" fill="#fffaf0" stroke="#2e2a24" stroke-width="6"/></g>
+<g id="units-dim" opacity="0"><line x1="300" y1="640" x2="300" y2="740" stroke="#8f8068" stroke-width="3"/><line x1="1060" y1="640" x2="1060" y2="740" stroke="#8f8068" stroke-width="3"/>
+<line x1="300" y1="710" x2="1060" y2="710" stroke="#2e2a24" stroke-width="4"/><polygon points="300,710 322,700 322,720" fill="#2e2a24"/><polygon points="1060,710 1038,700 1038,720" fill="#2e2a24"/>
+<text id="units-dlab" x="680" y="790" font-size="48" fill="#2e2a24" text-anchor="middle">2.000 in</text>
+<text id="units-dmm" x="680" y="850" font-size="48" fill="#2e2a24" text-anchor="middle" opacity="0">= 2 × 25.4 = 50.8 mm</text></g>
+<g id="units-tol" opacity="0"><line x1="1200" y1="560" x2="1760" y2="560" stroke="#8f8068" stroke-width="4"/>
+<rect x="1300" y="530" width="360" height="60" fill="#44a61c" opacity="0.35"/>
+<line x1="1300" y1="510" x2="1300" y2="610" stroke="#2e2a24" stroke-width="4"/><line x1="1660" y1="510" x2="1660" y2="610" stroke="#2e2a24" stroke-width="4"/>
+<text x="1300" y="660" font-size="36" fill="#2e2a24" text-anchor="middle">49.7</text><text x="1480" y="660" font-size="36" fill="#645b4e" text-anchor="middle">50</text><text x="1660" y="660" font-size="36" fill="#2e2a24" text-anchor="middle">50.3</text>
+<g id="units-mark"><polygon points="1690,500 1714,460 1666,460" fill="#c22a3a"/><text x="1690" y="440" font-size="36" fill="#c22a3a" text-anchor="middle">50.35</text></g></g></svg>
+<div id="units-l1" class="clip line" data-hold data-start="0.2" data-duration="6.6"><span>Every number has a unit. 1 inch is exactly <span class="hl">25.4 mm</span></span></div>
+<div id="units-s1" class="clip src" data-hold data-start="0.2" data-duration="6.6"><span>NIST, the international inch. 2 × 25.4 = 50.8 is computed</span></div>
+<div id="units-l2" class="clip line" data-hold data-start="7.2" data-duration="6.8"><span>No part is perfect, so the drawing gives a tolerance</span></div>
+<div id="units-s2" class="clip src" data-hold data-start="7.2" data-duration="6.8"><span>ISO 2768-1 class m: 50 mm ± 0.3 mm</span></div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.fromTo("#units-l1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},0.2);
+tl.to("#units-l1 span",{opacity:0,duration:0.2,ease:"power1.in"},6.56);
+tl.fromTo("#units-s1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},0.2);
+tl.to("#units-s1 span",{opacity:0,duration:0.2,ease:"power1.in"},6.56);
+tl.fromTo("#units-l2 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},7.2);
+tl.fromTo("#units-s2 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},7.2);
+tl.fromTo("#units-dim",{opacity:0},{opacity:1,duration:0.4},1.2);
+tl.fromTo("#units-dmm",{opacity:0},{opacity:1,duration:0.3},3.4);
+tl.to("#units-dlab",{attr:{"font-size":48},duration:0.01},3.4);
+tl.fromTo("#units-tol",{opacity:0},{opacity:1,duration:0.4},8.2);
+tl.fromTo("#units-mark",{x:-210},{x:0,duration:1.2,ease:"power2.inOut"},10.0);
+tl.to("#units-mark polygon",{attr:{fill:"#c22a3a"},duration:0.01},11.2);
+window.__timelines["units"] = tl;
+</script>
+</template>

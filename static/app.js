@@ -1132,6 +1132,7 @@
       <h1 class="t-title">Engines</h1>
       <p class="t-body">Pick a field. Each one has its own engine, with 2D and 3D views, where you choose a role to work as. You can build and script games in any of them.</p>
       <div class="options eng-cats">${tiles}</div>
+      <button type="button" class="gd-btn gd-btn--secondary ws-entry" data-action="workshop"><span class="gd-btn__label">Workshop: your programs, models and scenes</span></button>
     </div>`;
   }
 
@@ -1158,6 +1159,118 @@
     return go(A.eng.project.role ? "engine" : "roles");
   }
 
+
+  // ---------- workshop ----------
+  // Files people add: CNC programs, STL/OBJ models, engine scenes and machine files. They
+  // stay on this computer; a .clws file carries some of them to someone else by hand.
+  const WS_KINDS = { program: "CNC program", model: "3D model", scene: "Engine scene", machine: "CNC machine" };
+  const wsKind = (name) => {
+    const ext = (name.match(/\.([^.]+)$/) || [])[1]?.toLowerCase() || "";
+    if (["nc", "tap", "gcode", "ngc", "txt"].includes(ext)) return ["program", ext];
+    if (ext === "stl" || ext === "obj") return ["model", ext];
+    if (ext === "json") return [/cncmachine\.json$/i.test(name) ? "machine" : "scene", ext];
+    return [null, ext];
+  };
+  const kb = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+  async function wsLoad() { (A.ws ||= {}).items = (await api("/api/workshop")).items; }
+  async function wsPut(bytes, name, ext, kind, note, field) {
+    const qs = new URLSearchParams({ kind, ext, name, note: note || "", field: field || "" });
+    const r = await fetch(`/api/workshop?${qs}`, { method: "POST", body: bytes });
+    const d = await r.json().catch(() => ({ error: "The server sent something unexpected." }));
+    if (!r.ok || d.error) throw new Error(d.error || "The file couldn't be saved.");
+    return d;
+  }
+  const b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const unb64 = (b) => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+  function wsSave(blob, name) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  function workshopView() {
+    const w = A.ws || {}, items = w.items || [], sel = w.sel || {};
+    const fields = (A.catalog?.categories || []).map((c) => `<option value="${esc(c.id)}" ${c.id === (w.field || "cnc") ? "selected" : ""}>${esc(c.short)}</option>`).join("");
+    const row = (it) => `<li class="ws-item">
+        <label class="ws-pick"><input type="checkbox" data-ws-sel="${esc(it.id)}" ${sel[it.id] ? "checked" : ""}><span class="sr-only">Pick ${esc(it.name)} for sharing</span></label>
+        <span class="track-text"><span class="t-body">${esc(it.name)}.${esc(it.ext)}</span>
+          <span class="t-small">${esc(WS_KINDS[it.kind] || it.kind)} · ${kb(it.size)} · added ${esc(new Date(it.added * 1000).toLocaleDateString())}</span>
+          ${it.note ? `<span class="t-small ws-note">${esc(it.note)}</span>` : ""}</span>
+        <span class="ws-acts">
+          <button type="button" class="gd-btn gd-btn--sm" data-action="ws-open" data-id="${esc(it.id)}"><span class="gd-btn__label">Open</span></button>
+          <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-action="ws-get" data-id="${esc(it.id)}"><span class="gd-btn__label">Save copy</span></button>
+          <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-action="ws-del" data-id="${esc(it.id)}"><span class="gd-btn__label">Delete</span></button></span></li>`;
+    const groups = Object.keys(WS_KINDS).map((k) => {
+      const list = items.filter((i) => i.kind === k);
+      return list.length ? `<p class="t-heading">${esc(WS_KINDS[k])}s · ${list.length}</p><ul class="ws-list">${list.map(row).join("")}</ul>` : "";
+    }).join("");
+    const nsel = items.filter((i) => sel[i.id]).length;
+    return `<div class="screen">
+      <div class="topbar"><button class="icon-btn" data-action="engines" aria-label="Back to engines">${icon("x", 26)}</button></div>
+      <h1 class="t-title">Workshop</h1>
+      <p class="t-body">Keep CNC programs, STL and OBJ models, engine scenes and CNC machines here, then open them in an engine. Everything stays on this computer. To share, tick files and save them as one .clws file; whoever gets it adds it with Import.</p>
+      <section class="gd-card"><div class="gd-card__body ws-add">
+        <p class="t-heading">Add files</p>
+        <label class="eng-field">Note (optional)<input type="text" maxlength="400" data-ws-note value="${esc(w.note || "")}" placeholder="What it is, what it's for"></label>
+        <label class="eng-field">Scenes open in<select data-ws-field>${fields}</select></label>
+        <div class="ws-btns">
+          <label class="gd-btn gd-btn--sm"><span class="gd-btn__label">Add files</span><input type="file" class="sr-only" multiple accept=".nc,.tap,.gcode,.ngc,.txt,.stl,.obj,.json" data-action="ws-add"></label>
+          <label class="gd-btn gd-btn--sm gd-btn--secondary"><span class="gd-btn__label">Import .clws</span><input type="file" class="sr-only" accept=".clws" data-action="ws-import"></label>
+          <button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-action="ws-export" ${nsel ? "" : "disabled"}><span class="gd-btn__label">Share ${nsel || ""} as .clws</span></button>
+        </div>
+        <p class="t-small">Programs: .nc .tap .gcode .ngc .txt. Models: .stl .obj. Scenes: a .json saved from an engine. Machines: a .cncmachine.json from the CNC Machine tab. Up to 64 MB each.</p>
+        ${w.msg ? `<p class="t-small ${w.bad ? "err" : ""}" role="status">${esc(w.msg)}</p>` : ""}
+      </div></section>
+      ${groups || `<p class="t-body">Nothing here yet.</p>`}
+    </div>`;
+  }
+  async function wsAct(action, el) {
+    const w = (A.ws ||= {}), say = (msg, bad = false) => { w.msg = msg; w.bad = bad; render(); };
+    const card = () => (w.items || []).find((i) => i.id === el.dataset.id);
+    const fetchFile = async (it) => {
+      const r = await fetch(`/api/workshop/${it.id}`); if (!r.ok) throw new Error("That file is gone from the workshop.");
+      return new File([await r.arrayBuffer()], `${it.name}.${it.ext}`);
+    };
+    if (action === "workshop") { await loadCatalog(); await wsLoad(); w.msg = ""; return go("workshop"); }
+    if (action === "ws-add") {
+      const files = [...(el.files || [])]; el.value = ""; let n = 0; const skip = [];
+      for (const f of files) {
+        const [kind, ext] = wsKind(f.name);
+        if (!kind) { skip.push(f.name); continue; }
+        try { await wsPut(await f.arrayBuffer(), f.name.replace(/\.[^.]+$/, ""), ext, kind, w.note, kind === "scene" ? w.field || "cnc" : "cnc"); n++; }
+        catch (e) { skip.push(`${f.name} (${e.message})`); }
+      }
+      await wsLoad(); (n ? sfx.correct : sfx.wrong)?.();
+      return say(`Added ${n} file${n === 1 ? "" : "s"}.${skip.length ? ` Skipped: ${skip.join(", ")}.` : ""}`, !n);
+    }
+    if (action === "ws-import") {
+      const f = el.files?.[0]; el.value = ""; if (!f) return;
+      let d; try { d = JSON.parse(await f.text()); } catch { return say("That isn't a .clws file.", true); }
+      if (d?.format !== "codelingo-workshop" || !Array.isArray(d.items)) return say("That isn't a .clws file.", true);
+      let n = 0;
+      for (const it of d.items.slice(0, 200)) {
+        try { if (WS_KINDS[it.kind] && typeof it.data === "string") { await wsPut(unb64(it.data), String(it.name || ""), String(it.ext || ""), it.kind, String(it.note || ""), String(it.field || "")); n++; } } catch {}
+      }
+      await wsLoad(); (n ? sfx.correct : sfx.wrong)?.();
+      return say(`Imported ${n} of ${d.items.length} file${d.items.length === 1 ? "" : "s"} from ${f.name}.`, !n);
+    }
+    if (action === "ws-export") {
+      const pick = (w.items || []).filter((i) => w.sel?.[i.id]), out = [];
+      for (const it of pick) { const f = await fetchFile(it); out.push({ name: it.name, ext: it.ext, kind: it.kind, note: it.note, field: it.field, data: b64(new Uint8Array(await f.arrayBuffer())) }); }
+      wsSave(new Blob([JSON.stringify({ format: "codelingo-workshop", version: 1, items: out })], { type: "application/json" }), `workshop-${pick.length}-files.clws`);
+      return say(`Saved ${pick.length} file${pick.length === 1 ? "" : "s"} as one .clws file.`);
+    }
+    const it = card(); if (!it) return;
+    if (action === "ws-get") { wsSave(await fetchFile(it), `${it.name}.${it.ext}`); return; }
+    if (action === "ws-del") {
+      if (!confirm(`Delete ${it.name}.${it.ext} from the workshop? This can't be undone.`)) return;
+      await api(`/api/workshop/${it.id}/delete`, {}); if (w.sel) delete w.sel[it.id]; await wsLoad(); return say(`Deleted ${it.name}.`);
+    }
+    if (action === "ws-open") {
+      const file = await fetchFile(it), cat = it.kind === "scene" && catById(it.field) ? it.field : "cnc";
+      sfx.select(); A.wsOpen = { kind: it.kind, file };
+      await openEngine(cat);
+    }
+  }
+
   function mountEngine() {
     const host = root.querySelector("#eng"), e = A.eng, c = catById(e.cat);
     if (!host || !window.Engine) { if (host) host.innerHTML = `<p class="t-body err">The engine script didn't load. Reload the page.</p>`; return; }
@@ -1165,6 +1278,7 @@
       category: c, role: e.project.role, roles: roleList(c), project: e.project,
       save: (p) => api("/api/engine", { cat: e.cat, project: { version: 1, ...p, role: e.project.role } }).catch((err) => console.warn("engine save:", err.message)),
       onExit: () => { A.dir = "back"; go("engines"); },
+      open: (() => { const o = A.wsOpen; A.wsOpen = null; return o; })(),
       onRole: (name) => { e.project.role = name; api("/api/engine", { cat: e.cat, project: { version: 1, ...e.project } }).catch(() => {}); },
     });
   }
@@ -1203,6 +1317,7 @@
     profile: profileView,
     uilang: uiLangView,
     engines: enginesView,
+    workshop: workshopView,
     roles: rolesView,
     engine: () => `<div class="screen engine-screen"><div id="eng"></div></div>`,
     loading: () => `<div class="screen center" aria-busy="true"><span class="caret caret--lg" role="img" aria-label="Loading"></span></div>`,
@@ -1390,6 +1505,7 @@
         await loadCatalog();
         if (A.view === "roles") A.dir = "back";
         return go("engines");
+      case "workshop": case "ws-add": case "ws-import": case "ws-export": case "ws-get": case "ws-del": case "ws-open": return wsAct(action, el);
       case "eng-cat": sfx.select(); return openEngine(el.dataset.id);
       case "eng-role":
         A.eng.project.role = roleList(catById(A.eng.cat))[Number(el.dataset.i)].name;
@@ -1462,6 +1578,9 @@
     act(el.dataset.action, el).catch((e) => { A.err = e.message; render(); });
   });
   root.addEventListener("change", (ev) => {
+    const t = ev.target;
+    if (t.dataset.wsSel) { A.ws.sel = { ...(A.ws.sel || {}), [t.dataset.wsSel]: t.checked }; return render(); }
+    if (t.matches("[data-ws-field]")) { A.ws.field = t.value; return; }
     const el = ev.target.closest("input[data-action]");
     if (el) act(el.dataset.action, el);
   });
@@ -1490,6 +1609,7 @@
   // Typing an answer updates state without re-rendering, so the caret never jumps.
   let typingTimer = 0;
   root.addEventListener("input", (ev) => {
+    if (ev.target.matches("[data-ws-note]")) { A.ws.note = ev.target.value; return; }
     const el = ev.target, L = A.lesson;
     if (!el.matches("[data-input]") || !L || L.fb) return;
     L.text = el.value;

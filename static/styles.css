@@ -584,3 +584,96 @@ button.track-unit:disabled { cursor: default; background: none; }
 .cnc-chal { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3); border: 2px solid var(--line); border-radius: var(--radius-md); }
 .cnc-chal.is-on { border-color: var(--ink); background: var(--paper-300); }
 .cnc-chal p { margin: 0; }
+
+/* ---------- field engines: each field has its own skeuomorphic look ----------
+   Field tools sit in .eng-kitbar in the header. The colours are set on .eng, so the canvas
+   (which reads them from there) matches. */
+.eng-kitbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); }
+.eng-kitlabel { font: 800 12px/1 var(--font-round); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); align-self: center; }
+.eng-kfield { display: flex; flex-direction: column; gap: 2px; font: 800 11px/14px var(--font-round); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); }
+.eng-kfield select { font: 700 14px/18px var(--font-round); padding: 6px 8px; border-radius: 6px; max-width: 190px; }
+.eng-kbtn { appearance: none; cursor: pointer; font: 800 13px/18px var(--font-round); padding: 8px 14px; border-radius: 6px; }
+.eng-kbtn:focus-visible, .eng-kfield select:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.mech-readout p { margin: 2px 0; font-size: 14px; }
+.mech-plist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+
+/* Mechanical: a drafting table. Vellum sheets on a green board, graphite lines, blue construction
+   grid, brass pins. Panels on the left, like a reference sheet pinned beside the drawing. */
+.eng[data-kit="mech"] {
+  --paper-100: #f3f0e6; --paper-200: #f7f5ec; --paper-300: #d9e3ec; --paper-edge: #c9c3b2;
+  --ink: #26292c; --ink-muted: #5c6066; --line: #3a6ea5; --stitch: #9fb8d2; --focus: #3a6ea5;
+  --sky-100: #dde8f2; --shadow-sunken: inset 0 0 0 1px #c9c3b2;
+  grid-template-columns: 340px minmax(0, 1fr); grid-template-areas: "bar bar" "side main";
+  padding: var(--space-4); border-radius: 14px;
+  background: #2f5b4f radial-gradient(circle at 30% 20%, rgba(255,255,255,.06), transparent 60%);
+  box-shadow: inset 0 0 0 6px #7a5530, inset 0 0 0 8px #5a3d21, 0 10px 24px rgba(0,0,0,.25);
+}
+.eng[data-kit="mech"] .eng-bar { background: #e9e4d4; border-radius: 8px; padding: 8px 12px; box-shadow: 0 2px 0 #b9b19a, inset 0 1px 0 #fff; }
+.eng[data-kit="mech"] .eng-stage { border: 0; border-radius: 4px; box-shadow: 0 2px 0 #c9c3b2, 0 8px 18px rgba(0,0,0,.3); }
+.eng[data-kit="mech"] .eng-stage::before, .eng[data-kit="mech"] .eng-stage::after {
+  content: ""; position: absolute; top: 10px; width: 14px; height: 14px; border-radius: 50%; z-index: 2; pointer-events: none;
+  background: radial-gradient(circle at 35% 35%, #f2d58a, #b88a3b 60%, #7d5b22); box-shadow: 0 1px 2px rgba(0,0,0,.4);
+}
+.eng[data-kit="mech"] .eng-stage::before { left: 10px; } .eng[data-kit="mech"] .eng-stage::after { right: 10px; }
+.eng[data-kit="mech"] .eng-status { color: #e9e4d4; }
+.eng[data-kit="mech"] .gd-card { border-radius: 4px; background-image: linear-gradient(transparent 27px, #e3e9ef 28px); background-size: 100% 28px; box-shadow: 0 2px 0 #c9c3b2, 0 6px 14px rgba(0,0,0,.25); }
+.eng[data-kit="mech"] .gd-card::before { border: 0; border-left: 2px solid #e4a6a6; border-radius: 0; inset: 0 auto 0 22px; }
+
+.eng[data-kit="mech"] .eng-tab[aria-selected="true"] { color: #26292c; background: #f7f5ec; }
+.eng[data-kit="mech"] .eng-kbtn { color: #26292c; background: linear-gradient(#fbf8ee, #e4dcc5); border: 1px solid #a99f84; box-shadow: 0 2px 0 #a99f84; }
+.eng[data-kit="mech"] .eng-kbtn:active { transform: translateY(2px); box-shadow: none; }
+.eng[data-kit="mech"] .eng-kfield select { background: #fbf8ee; border: 1px solid #a99f84; color: #26292c; }
+.eng[data-kit="mech"] .mech-readout { padding: 8px 12px; border-left: 4px solid #3a6ea5; background: #eef3f8; }
+
+/* CNC: a machine control panel. Brushed graphite panels, recessed screen bezel with screws,
+   bevelled keycaps, amber readouts on black. Panels on the right, like a pendant beside the window. */
+.eng[data-kit="cnc"] {
+  --paper-100: #2b3036; --paper-200: #15181b; --paper-300: #23282d; --paper-edge: #0b0c0e;
+  --ink: #ebe6d8; --ink-muted: #a7adb4; --line: #6b7682; --stitch: #343b42; --focus: #ffb000;
+  --sky-100: #3a3222; --clover-ink: #9be27a; --cherry-ink: #ff9a8a; --sky-ink: #ffcf66;
+  --shadow-sunken: inset 0 3px 8px rgba(0,0,0,.7);
+  grid-template-columns: minmax(0, 1fr) 380px;
+  padding: var(--space-4); border-radius: 10px; color: var(--ink);
+  background: #3a4047 repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 1px, transparent 1px 3px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 -2px 0 rgba(0,0,0,.4), 0 10px 24px rgba(0,0,0,.35);
+}
+.eng[data-kit="cnc"] .eng-bar { padding: 8px 12px; border-radius: 6px; background: linear-gradient(#4a5159, #3a4047); box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 2px 0 #1d2125; }
+.eng[data-kit="cnc"] .eng-role select { color: var(--ink); border-bottom-color: #6b7682; }
+.eng[data-kit="cnc"] .eng-role select option, .eng[data-kit="cnc"] select option { color: #15181b; }
+.eng[data-kit="cnc"] .eng-stage { border: 10px solid #24282d; border-radius: 8px; box-shadow: inset 0 0 0 2px #0b0c0e, 0 0 0 2px #59616a, 0 6px 14px rgba(0,0,0,.4); }
+.eng[data-kit="cnc"] .eng-stage::before, .eng[data-kit="cnc"] .eng-stage::after {
+  content: ""; position: absolute; top: 6px; width: 10px; height: 10px; border-radius: 50%; z-index: 2; pointer-events: none;
+  background: radial-gradient(circle at 40% 40%, #c9ced4, #6b737c); box-shadow: inset 0 0 0 1px #2a2e33;
+}
+.eng[data-kit="cnc"] .eng-stage::before { left: 6px; } .eng[data-kit="cnc"] .eng-stage::after { right: 6px; }
+.eng[data-kit="cnc"] .eng-hud { background: #0e0f10; color: #ffb000; box-shadow: inset 0 0 0 1px #2b2f33; }
+.eng[data-kit="cnc"] .gd-card { background-color: #30363c; background-image: repeating-linear-gradient(90deg, rgba(255,255,255,.02) 0 1px, transparent 1px 3px); border-radius: 6px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.1), inset 0 -2px 0 rgba(0,0,0,.35), 0 3px 0 #1d2125; }
+.eng[data-kit="cnc"] .gd-card::before { border: 1px solid rgba(0,0,0,.35); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); border-radius: 4px; inset: 6px; }
+.eng[data-kit="cnc"] .gd-card__title { text-transform: uppercase; letter-spacing: .08em; font-size: 15px; color: #d6d0c0; text-shadow: 0 -1px 0 rgba(0,0,0,.6); }
+.eng[data-kit="cnc"] .eng-tab { color: #c9ced4; }
+.eng[data-kit="cnc"] .eng-tab[aria-selected="true"] { color: #15181b; background: #ffb000; }
+.eng[data-kit="cnc"] .eng-field input, .eng[data-kit="cnc"] .eng-field select, .eng[data-kit="cnc"] .eng-field textarea,
+.eng[data-kit="cnc"] .eng-kfield select { background: #0e0f10; color: #ffcf66; border: 1px solid #0b0c0e; box-shadow: inset 0 2px 4px rgba(0,0,0,.6); }
+.eng[data-kit="cnc"] .cnc-prog { color: #ffcf66; background: #0e0f10; }
+.eng[data-kit="cnc"] .eng-kbtn { color: #15181b; background: linear-gradient(#ffc94d, #e09a00); border: 1px solid #7a5400; box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 3px 0 #6b4a00; }
+.eng[data-kit="cnc"] .eng-kbtn:active { transform: translateY(3px); box-shadow: inset 0 1px 0 rgba(255,255,255,.4); }
+.eng[data-kit="cnc"] .eng-status { color: #c9ced4; }
+@media (max-width: 900px) {
+  .eng[data-kit="mech"], .eng[data-kit="cnc"] { grid-template-columns: 1fr; grid-template-areas: "bar" "main" "side"; padding: var(--space-2); }
+}
+.eng[data-kit="mech"] .eng-tabs { background: #e9e4d4; box-shadow: 0 2px 0 #b9b19a; }
+.eng[data-kit="mech"] .eng-tab { color: #5c6066; }
+.eng[data-kit="cnc"] .eng-tabs { background: #24282d; box-shadow: inset 0 2px 4px rgba(0,0,0,.6); }
+
+/* ---------- workshop ---------- */
+.ws-entry { margin-top: var(--space-4); width: 100%; }
+.ws-add .eng-field { display: grid; gap: 4px; margin-bottom: 10px; }
+.ws-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 8px; }
+.ws-btns label.gd-btn { cursor: pointer; }
+.ws-list { list-style: none; margin: 0 0 18px; padding: 0; display: grid; gap: 8px; }
+.ws-item { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: var(--radius-md); background: var(--paper-200); box-shadow: var(--shadow-card); border: 2px dashed var(--stitch); }
+.ws-pick input { width: 20px; height: 20px; }
+.ws-note { color: var(--ink-muted); }
+.ws-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 640px) { .ws-item { grid-template-columns: auto 1fr; } .ws-acts { grid-column: 1 / -1; justify-content: flex-start; } }

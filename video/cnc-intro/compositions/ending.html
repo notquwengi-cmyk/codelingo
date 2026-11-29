@@ -1,0 +1,27 @@
+<template>
+<style>
+#root{position:absolute;inset:0;background:#f4efe4;font-family:Nunito;color:#2e2a24;overflow:hidden}
+.dia{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.line{position:absolute;left:140px;top:104px;width:1640px;font:800 72px/1.12 Nunito;color:#2e2a24}
+.line span{display:inline-block}
+.hl{display:inline-block;background:#ffd75a;padding:0 16px;border-radius:14px}
+.src{position:absolute;left:140px;top:986px;width:1640px;font:800 30px/1.2 Nunito;color:#645b4e}
+.src span{display:inline-block}
+text{font-family:Nunito;font-weight:800}
+</style>
+<div id="root" data-composition-id="ending" data-width="1920" data-height="1080">
+<svg class="dia" viewBox="0 0 1920 1080"></svg>
+<div id="ending-w0" class="clip" data-start="0.3" data-duration="5.7" style="position:absolute;left:140px;top:330px;font:800 96px/1.1 Nunito;color:#2e2a24"><span style="display:inline-block">Check the units.</span></div>
+<div id="ending-w1" class="clip" data-start="1.2" data-duration="4.8" style="position:absolute;left:140px;top:450px;font:800 96px/1.1 Nunito;color:#2e2a24"><span style="display:inline-block">Measure honestly.</span></div>
+<div id="ending-w2" class="clip" data-start="2.1" data-duration="3.9" style="position:absolute;left:140px;top:570px;font:800 96px/1.1 Nunito;color:#2e2a24"><span style="display:inline-block">Lock out first.</span></div>
+<div id="ending-s1" class="clip src" data-start="3.2" data-duration="2.8"><span>Every beginner lesson builds on these three</span></div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.fromTo("#ending-w0 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},0.3);
+tl.fromTo("#ending-w1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},1.2);
+tl.fromTo("#ending-w2 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},2.1);
+tl.fromTo("#ending-s1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},3.2);
+window.__timelines["ending"] = tl;
+</script>
+</template>

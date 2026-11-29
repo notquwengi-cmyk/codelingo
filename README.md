@@ -65,14 +65,18 @@ The CNC engine adds a kit:
 - A speeds and feeds calculator.
 - Your own machines: make a mill or lathe with its travel, max RPM, feed and tool count, and the simulator checks programs against them. Import an STL or OBJ model of your machine to see it in the 3D view, and export or import a machine as a file.
 
-The kit sits in tabs on the right side (Simulator, Machine, Lessons, Feeds and Objects), so there's no long scroll.
+- Field tools above the view: machine, stock (mill blocks and plate, lathe bars), fixture and tool presets, and a "Facing job" button that sets up a 3 x 2 x 1 in block in a vise with a ready program. A new CNC project starts there.
+
+The kit sits in tabs on the right side (Simulator, Machine, Lessons, Feeds and Objects), so there's no long scroll. The CNC engine has its own look: a graphite control panel with amber readouts.
 
 The mechanical engine adds a kit too:
 
 - Lessons for all 35 mechanical roles. A shared core of 15 beginner units (units and measuring, statics, materials, stress and strain, bending and buckling, motion, machine elements, drawings and GD&T, making parts, thermodynamics, fluids, hydraulics and pneumatics, heat transfer, the design process, safety and quality), then specialist branches such as reliability, lean production, robots, commissioning, validation, simulation, tooling and stress analysis. Every fact has a source, worked numbers say they were worked from the formula, and some questions ask you to spot a printed mistake in a textbook.
 - Calculators for stress and stretch, beam deflection, column buckling, gear pairs, bearing life, hydraulic cylinders, bolt torque, heat through a wall, and OEE with availability.
 
-The kit sits in Lessons and Calculators tabs on the right.
+- Parts you place from the toolbar: a beam, a gear pair, a shaft and a bolt. Select one and the Parts tab shows its numbers and live readouts (reactions, bending stress, factor of safety, gear ratio and speeds, shaft shear, bolt torque), each with its source. Drag a beam's load and the numbers change; press Play and the gears turn at 1/100 speed. A new project starts with a loaded beam and a gear pair.
+
+The kit sits in Lessons, Parts, Calculators and Objects tabs on the left. The mechanical engine has its own look: a drafting table with a vellum sheet and a blue grid.
 
 The software engine adds a kit, with game development first:
 
@@ -81,11 +85,17 @@ The software engine adds a kit, with game development first:
 
 Each of the 11 built-in languages has a short intro film on the course path, made with HyperFrames: its official hello program runs, breaks on one missing quote and runs again, then the film shows how that language's tool runs code and what comments are. Every fact names its source on screen. The films ship as WebM and MP4 so each platform's webview can play one, and "Read it instead" gives the same content as text.
 
+Learners who say they are new to CNC start with their own "Before you start": a 68-second film (units, tolerances, measuring, speed, the first G-code lines and lockout) and six beginner lessons, including putting a micrometer reading and the lockout steps in order.
+
 Learners who say they are new to mechanical engineering start with "Before you start": a 69-second motion design video made with HyperFrames (sound effects, no voice, every number with its source) and six beginner lessons that explain units, forces, turning effects, stress and lockout from scratch, each with worked examples. Students see it folded as a refresher, and people who work in the field get every role-track unit open.
 
 CNC, mechanical and software roles also get a playable role track on the lessons screen: five units (field basics, tools of the role, everyday tasks, safety and quality, and one job from print to measured part) built from the same research, with a source under every fact. They play in the main lesson player, so they use hearts, mastery re-asks and the SRS. Worked-math questions get new numbers every time (the formula and stated constants stay as sourced), questions come in a new order, and about a third of multiple-choice questions ask you to judge one given answer instead. Practice mixes due track cards in with language cards and draws the rest at random, weighted toward shaky ones, so two sessions in a row differ.
 
 The simulator is for learning. Always prove out a program on a real machine following its manual.
+
+## Workshop
+
+The Workshop (from the Engines screen) keeps CNC programs (.nc, .tap, .gcode, .ngc, .txt), STL and OBJ models, engine scenes and CNC machine files on this computer, in `data/workshop`. Add files with an optional note, then open one: programs go into the CNC simulator, models and machines into the CNC Machine tab, and scenes into the engine you picked. There are no accounts and no server: to share, tick files and save them as one `.clws` file, and whoever gets it adds it with Import.
 
 ## Discord status
 

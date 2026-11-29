@@ -1,0 +1,35 @@
+<template>
+<style>
+#root{position:absolute;inset:0;background:#f4efe4;font-family:Nunito;color:#2e2a24;overflow:hidden}
+.dia{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.line{position:absolute;left:140px;top:104px;width:1640px;font:800 72px/1.12 Nunito;color:#2e2a24}
+.line span{display:inline-block}
+.hl{display:inline-block;background:#ffd75a;padding:0 16px;border-radius:14px}
+.src{position:absolute;left:140px;top:986px;width:1640px;font:800 30px/1.2 Nunito;color:#645b4e}
+.src span{display:inline-block}
+text{font-family:Nunito;font-weight:800}
+</style>
+<div id="root" data-composition-id="measure" data-width="1920" data-height="1080">
+<svg class="dia" viewBox="0 0 1920 1080"><g id="measure-cal"><rect x="260" y="420" width="1240" height="90" rx="8" fill="#fffaf0" stroke="#2e2a24" stroke-width="6"/>
+<polygon points="300,510 360,510 360,700 330,740 300,700" fill="#fffaf0" stroke="#2e2a24" stroke-width="6" stroke-linejoin="round"/>
+<g id="measure-jaw"><rect x="700" y="400" width="300" height="130" rx="10" fill="#fffaf0" stroke="#2e2a24" stroke-width="6"/>
+<rect x="740" y="425" width="220" height="80" rx="6" fill="#e6ddca" stroke="#2e2a24" stroke-width="4"/>
+<text x="850" y="483" font-size="52" fill="#2e2a24" text-anchor="middle">25.43</text>
+<polygon points="700,530 760,530 760,700 730,740 700,700" fill="#fffaf0" stroke="#2e2a24" stroke-width="6" stroke-linejoin="round"/></g>
+<rect id="measure-part" x="360" y="600" width="340" height="90" fill="#e6ddca" stroke="#2e2a24" stroke-width="5"/></g>
+<g id="measure-rng" opacity="0"><line x1="1180" y1="760" x2="1700" y2="760" stroke="#8f8068" stroke-width="4"/>
+<rect x="1240" y="730" width="400" height="60" fill="#ffd75a"/>
+<text x="1240" y="840" font-size="36" fill="#2e2a24" text-anchor="middle">25.41</text><text x="1440" y="840" font-size="36" fill="#645b4e" text-anchor="middle">25.43</text><text x="1640" y="840" font-size="36" fill="#2e2a24" text-anchor="middle">25.45</text>
+<text x="1440" y="710" font-size="36" fill="#2e2a24" text-anchor="middle">the true size is somewhere in here</text></g></svg>
+<div id="measure-l1" class="clip line" data-hold data-start="0.2" data-duration="8.8"><span>It shows 0.01 mm, but it is only accurate to ±0.02 mm</span></div>
+<div id="measure-s1" class="clip src" data-hold data-start="0.2" data-duration="8.8"><span>Mitutoyo digital caliper specification</span></div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.fromTo("#measure-l1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},0.2);
+tl.fromTo("#measure-s1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},0.2);
+tl.fromTo("#measure-jaw",{x:240},{x:0,duration:1.0,ease:"power3.out"},0.4);
+tl.fromTo("#measure-rng",{opacity:0},{opacity:1,duration:0.4},3.6);
+window.__timelines["measure"] = tl;
+</script>
+</template>
