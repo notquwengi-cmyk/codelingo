@@ -1,6 +1,6 @@
 [package]
 name = "codelingo"
-version = "0.5.3"
+version = "0.5.4"
 edition = "2021"
 description = "Learn any programming language, a few minutes a day."
 license = "MIT"
