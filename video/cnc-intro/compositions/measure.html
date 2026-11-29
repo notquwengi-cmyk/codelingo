@@ -5,6 +5,9 @@
 .line{position:absolute;left:140px;top:104px;width:1640px;font:800 72px/1.12 Nunito;color:#2e2a24}
 .line span{display:inline-block}
 .hl{display:inline-block;background:#ffd75a;padding:0 16px;border-radius:14px}
+.mean{position:absolute;left:140px;width:1640px;font:700 44px/1.25 Nunito;color:#2e2a24}
+.mean span{display:inline-block}
+.mean b{font-weight:900;color:#c22a3a}
 .src{position:absolute;left:140px;top:986px;width:1640px;font:800 30px/1.2 Nunito;color:#645b4e}
 .src span{display:inline-block}
 text{font-family:Nunito;font-weight:800}
@@ -22,6 +25,7 @@ text{font-family:Nunito;font-weight:800}
 <text x="1240" y="840" font-size="36" fill="#2e2a24" text-anchor="middle">25.41</text><text x="1440" y="840" font-size="36" fill="#645b4e" text-anchor="middle">25.43</text><text x="1640" y="840" font-size="36" fill="#2e2a24" text-anchor="middle">25.45</text>
 <text x="1440" y="710" font-size="36" fill="#2e2a24" text-anchor="middle">the true size is somewhere in here</text></g></svg>
 <div id="measure-l1" class="clip line" data-hold data-start="0.2" data-duration="8.8"><span>It shows 0.01 mm, but it is only accurate to ±0.02 mm</span></div>
+<div id="measure-m1" class="clip mean" data-hold data-start="4.2" data-duration="4.8" style="top:884px"><span><b>&#177;0.02 mm</b>: the true size can be up to 0.02 mm bigger or smaller</span></div>
 <div id="measure-s1" class="clip src" data-hold data-start="0.2" data-duration="8.8"><span>Mitutoyo digital caliper specification</span></div>
 </div>
 <script>
@@ -30,6 +34,7 @@ tl.fromTo("#measure-l1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"in
 tl.fromTo("#measure-s1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},0.2);
 tl.fromTo("#measure-jaw",{x:240},{x:0,duration:1.0,ease:"power3.out"},0.4);
 tl.fromTo("#measure-rng",{opacity:0},{opacity:1,duration:0.4},3.6);
+tl.fromTo("#measure-m1 span",{opacity:0,y:12},{opacity:1,y:0,duration:0.4,ease:"power3.out"},4.2);
 window.__timelines["measure"] = tl;
 </script>
 </template>

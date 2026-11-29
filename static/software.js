@@ -836,6 +836,71 @@
       build(4, [job, ...br.slice(2)], [...steps, { ...ru.qs[2], step: `What a ${role} adds` }]),
     ] };
   }
+  // ---------- "Before you start": the basics from scratch, for people new to software ----------
+  // Three short units that explain every word and symbol the core units then use.
+  const BEGIN = [
+    { title: "Bits and bytes", sub: "What a computer stores, and how binary counts", facts: [
+      ["A computer stores everything as bits. A bit is the smallest piece of data: it is either 0 or 1. Eight bits make a byte.", "IEC 80000-13 (bit; byte as 8 bits)"],
+      ["Binary is counting with only 0 and 1. In everyday numbers each place is worth ten times the one to its right (1, 10, 100). In binary each place is worth twice as much: 1, 2, 4, 8, 16 and so on.", "Worked from place value"],
+      ["Worked example: binary 1011 has a 1 in the 8, 2 and 1 places, and a 0 in the 4 place. 8 + 0 + 2 + 1 = 11. So 1011 in binary is 11.", "Worked from place value"],
+      ["2^8 means 2 multiplied by itself 8 times: 2 × 2 × 2 × 2 × 2 × 2 × 2 × 2 = 256. The ^ sign means \"to the power of\". These lessons and many languages write it that way.", "Worked from the definition of a power"],
+      ["Each extra bit doubles the number of patterns, so n bits give 2^n of them. One byte has 2^8 = 256 patterns, so it can count from 0 to 255. That is 2^n − 1: the 1 is taken off because counting starts at 0.", "The Rust Book, 3.2"],
+      ["Sizes: 1 kB (kilobyte) is 1000 bytes, and 1 KiB (kibibyte) is 1024 bytes, which is 2^10. The two are easy to mix up, so the letters matter.", "NIST: prefixes for binary multiples"],
+    ], qs: [
+      { k: "mc", q: "What values can one bit have?", a: ["0 or 1", "0 to 9", "0 to 255", "Any number"], why: "A bit is the smallest piece of data: 0 or 1." },
+      { k: "num", q: "How many bits are in one byte?", ans: 8, tol: 0, unit: "bits", why: "A byte is 8 bits." },
+      { k: "num", q: "What is binary 101 as an everyday number? (The places are worth 4, 2 and 1.)", ans: 5, tol: 0, why: "A 1 in the 4 place and the 1 place: 4 + 0 + 1 = 5." },
+      { k: "num", q: "What is binary 1100 as an everyday number? (The places are worth 8, 4, 2 and 1.)", ans: 12, tol: 0, why: "8 + 4 + 0 + 0 = 12." },
+      { k: "num", q: "What is 2^4? (2 multiplied by itself 4 times.)", ans: 16, tol: 0, why: "2 × 2 × 2 × 2 = 16." },
+      { k: "num", q: "One byte can count from 0 up to what?", ans: 255, tol: 0, why: "8 bits give 2^8 = 256 patterns. Starting at 0, the last is 256 − 1 = 255." },
+      { k: "mc", q: "Which is more bytes: 1 KiB or 1 kB?", a: ["1 KiB, 1024 bytes against 1000", "1 kB", "They are the same", "It depends on the computer"], why: "Kilo (k) means 1000. Kibi (Ki) means 2^10 = 1024." },
+    ] },
+    { title: "Negative numbers and hex", sub: "Signed numbers, two's complement and 0x", facts: [
+      ["An unsigned number can't be negative: 8 bits run from 0 to 255. A signed number can be negative, so the same 8 bits must cover both sides of zero.", "The Rust Book, 3.2"],
+      ["Most computers store signed numbers in a way called two's complement. The top (leftmost) bit counts as a negative amount. In 8 bits it is worth −128 instead of +128. The other places stay positive.", "The Rust Book, 3.2 (two's complement); the top bit's weight is worked from it"],
+      ["Worked example: 11111011 in 8 bits. The top bit is −128. The rest are 64 + 32 + 16 + 8 + 0 + 2 + 1 = 123. −128 + 123 = −5. Read as unsigned, the same bits are 128 + 123 = 251.", "Worked from two's complement"],
+      ["So a signed 8-bit number runs from −128 to 127. For n bits the rule is −2^(n−1) to 2^(n−1) − 1. Brackets are worked out first, so for 8 bits: 2^7 = 128.", "The Rust Book, 3.2"],
+      ["Hexadecimal (hex) counts in sixteens. It uses 0 to 9, then A to F for 10 to 15. Code marks a hex number with 0x in front, such as 0xFF.", "The Rust Book, 3.2 (integer literals)"],
+      ["One hex digit is exactly 4 bits, because 2^4 = 16. So a byte is always two hex digits: 0xFF is 1111 1111, which is 255.", "Worked from place value"],
+    ], qs: [
+      { k: "mc", q: "What does unsigned mean?", a: ["The number can't be negative", "The number has no size limit", "The number is a decimal", "The number is in hex"], why: "Unsigned numbers start at 0. Signed ones can go below zero." },
+      { k: "mc", q: "In 8-bit two's complement, what is the top bit worth?", a: ["−128", "+128", "−1", "+1"], why: "The top bit counts as negative: −2^7 = −128." },
+      { k: "num", q: "What is the smallest signed 8-bit number?", ans: -128, tol: 0, why: "−2^(8−1) = −2^7 = −128." },
+      { k: "num", q: "What is the largest signed 8-bit number?", ans: 127, tol: 0, why: "2^(8−1) − 1 = 128 − 1 = 127." },
+      { k: "num", q: "In hex, what number does the digit A stand for?", ans: 10, tol: 0, why: "Hex uses 0 to 9, then A = 10, B = 11, up to F = 15." },
+      { k: "num", q: "How many bits does one hex digit stand for?", ans: 4, tol: 0, unit: "bits", why: "2^4 = 16, and a hex digit has 16 values." },
+      { k: "mc", q: "What does the 0x in 0x1F mean?", a: ["The number after it is in hex", "Zero times the number", "The number is negative", "It is an error"], why: "0x marks a hexadecimal number." },
+    ] },
+    { title: "Text and decimals", sub: "How letters and fractions are stored", facts: [
+      ["Text is stored as numbers too. Unicode gives every character its own number, called a code point. The capital letter A is U+0041, which is 65. The U+ means a Unicode number written in hex.", "The Unicode Standard (Basic Latin chart)"],
+      ["UTF-8 is the usual way to store those numbers as bytes. Letters such as A to Z take 1 byte each. Other characters take 2, 3 or 4 bytes: é takes 2 and € takes 3.", "RFC 3629"],
+      ["Numbers with a decimal point are usually stored as floating point numbers. Most decimal fractions can't be stored exactly in binary, just as 1/3 can't be written exactly as a decimal: 0.3333 goes on for ever.", "Python tutorial: floating point"],
+      ["So 0.1 is stored as a number very close to 0.1, not exactly 0.1. In Python, 0.1 + 0.1 + 0.1 == 0.3 gives False. == asks whether two values are exactly equal.", "Python tutorial: floating point"],
+      ["That is why code compares decimals with a tolerance, a small allowed difference, instead of ==. Python's math.isclose() does that.", "Python tutorial: floating point"],
+    ], qs: [
+      { k: "mc", q: "How does a computer store the letter A?", a: ["As a number: code point 65", "As a picture of the letter", "As the bit pattern A", "It can't store letters"], why: "Unicode gives A the number U+0041, which is 65." },
+      { k: "num", q: "In UTF-8, how many bytes does the letter A take?", ans: 1, tol: 0, unit: "bytes", why: "Characters up to U+007F, which includes A to Z, take 1 byte." },
+      { k: "num", q: "In UTF-8, how many bytes does the word cat take?", ans: 3, tol: 0, unit: "bytes", why: "Each of c, a and t takes 1 byte: 1 + 1 + 1 = 3." },
+      { k: "mc", q: "In Python, what does 0.1 + 0.1 + 0.1 == 0.3 give?", a: ["False", "True", "An error", "0.3"], why: "0.1 is stored as a number very close to it, so the sum is not exactly 0.3." },
+      { k: "mc", q: "Why can't 0.1 be stored exactly?", a: ["In binary it goes on for ever, like 1/3 in decimal", "Computers can only store whole numbers", "0.1 is too small", "Python rounds every number"], why: "Most decimal fractions have no exact binary form." },
+      { k: "mc", q: "How should code check whether two decimals are equal?", a: ["Allow a small difference, as math.isclose() does", "Use ==", "Compare them as text", "It can't be done"], why: "Tiny storage errors make == unreliable for decimals." },
+    ] },
+  ];
+  const BEGIN_KEY = "begin:software";
+  function beginnerUnits() {
+    return BEGIN.map((u, k) => {
+      let n = 0;
+      const id = () => `${BEGIN_KEY}:${k}:${n++}`;
+      const out = [];
+      for (let i = 0; i < u.facts.length; i += 2) {
+        out.push({ id: id(), kind: "learn", prompt: u.title, points: u.facts.slice(i, i + 2).map(([t, s]) => ({ t, s })), explain: "" });
+      }
+      const qs = [];
+      for (const q of u.qs) { const e = convert(q, id); if (e) qs.push(e); }
+      return out.concat(shuffle(qs));
+    });
+  }
+
   function convert(q, id, step) {
     if (!q) return null;
     q = fresh(q);
@@ -1054,6 +1119,11 @@
     mount,
     unitsFor,
     trackUnits,
-    _test: { CODE, CODE_BR, unitsFor, trackUnits, ROLES, CORE, BR, GEN, CALC, fresh, OCC },
+    // The role to suggest when a learner is unsure: it covers the field as a whole.
+    general: "Software Engineer",
+    // "Before you start" for new learners: three units from scratch. No film yet, so no video.
+    beginner: { key: BEGIN_KEY, length: "", blurb: "including how binary counts and how text and decimals are stored",
+      titles: BEGIN.map((u) => [u.title, u.sub]), units: beginnerUnits },
+    _test: { CODE, CODE_BR, unitsFor, trackUnits, ROLES, CORE, BR, GEN, CALC, fresh, OCC, BEGIN, beginnerUnits },
   };
 })();

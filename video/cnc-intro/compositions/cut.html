@@ -5,6 +5,9 @@
 .line{position:absolute;left:140px;top:104px;width:1640px;font:800 72px/1.12 Nunito;color:#2e2a24}
 .line span{display:inline-block}
 .hl{display:inline-block;background:#ffd75a;padding:0 16px;border-radius:14px}
+.mean{position:absolute;left:140px;width:1640px;font:700 44px/1.25 Nunito;color:#2e2a24}
+.mean span{display:inline-block}
+.mean b{font-weight:900;color:#c22a3a}
 .src{position:absolute;left:140px;top:986px;width:1640px;font:800 30px/1.2 Nunito;color:#645b4e}
 .src span{display:inline-block}
 text{font-family:Nunito;font-weight:800}
@@ -29,28 +32,34 @@ text{font-family:Nunito;font-weight:800}
 <text x="760" y="520" font-size="40" fill="#645b4e">G00 rapid, in the air</text>
 <line id="cut-g1" x1="1280" y1="650" x2="1440" y2="650" stroke="#c22a3a" stroke-width="10" stroke-linecap="butt" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/>
 <text x="1100" y="900" font-size="40" fill="#c22a3a">G01 cuts at the feed rate F</text></g></svg>
-<div id="cut-l1" class="clip line" data-hold data-start="0.2" data-duration="6.0"><span>Spindle speed comes from cutting speed</span></div>
-<div id="cut-s1" class="clip src" data-hold data-start="0.2" data-duration="6.0"><span>UPenn formula. 600 SFM, 0.5 in cutter: 4584 RPM is computed</span></div>
-<div id="cut-l2" class="clip line" data-hold data-start="6.6" data-duration="6.4"><span>The program moves the tool</span></div>
-<div id="cut-s2" class="clip src" data-hold data-start="6.6" data-duration="6.4"><span>ISO 841 axes; LinuxCNC G0 and G1</span></div>
+<div id="cut-l1" class="clip line" data-hold data-start="0.2" data-duration="8.0"><span>Spindle speed comes from cutting speed</span></div>
+<div id="cut-m1" class="clip mean" data-hold data-start="1.4" data-duration="6.8" style="top:214px;width:960px"><span><b>RPM</b> is turns per minute. <b>SFM</b> is how fast the cutting edge moves, in feet per minute</span></div>
+<div id="cut-m2" class="clip mean" data-hold data-start="3.9" data-duration="4.3" style="top:680px;width:960px"><span><b>D</b> is the cutter's diameter, in inches. <b>&#960;</b> (pi) is about 3.14</span></div>
+<div id="cut-s1" class="clip src" data-hold data-start="0.2" data-duration="8.0"><span>UPenn formula. 600 SFM, 0.5 in cutter: 4584 RPM is computed</span></div>
+<div id="cut-l2" class="clip line" data-hold data-start="8.6" data-duration="6.4"><span>The program moves the tool</span></div>
+<div id="cut-s2" class="clip src" data-hold data-start="8.6" data-duration="6.4"><span>ISO 841 axes; LinuxCNC G0 and G1</span></div>
 </div>
 <script>
 const tl = gsap.timeline({ paused: true });
 tl.fromTo("#cut-l1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},0.2);
-tl.to("#cut-l1 span",{opacity:0,duration:0.2,ease:"power1.in"},5.96);
+tl.to("#cut-l1 span",{opacity:0,duration:0.2,ease:"power1.in"},7.96);
 tl.fromTo("#cut-s1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},0.2);
-tl.to("#cut-s1 span",{opacity:0,duration:0.2,ease:"power1.in"},5.96);
-tl.fromTo("#cut-l2 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},6.6);
-tl.fromTo("#cut-s2 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},6.6);
-tl.fromTo("#cut-rpm",{opacity:0},{opacity:1,duration:0.4},1.0);
+tl.to("#cut-s1 span",{opacity:0,duration:0.2,ease:"power1.in"},7.96);
+tl.fromTo("#cut-l2 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},8.6);
+tl.fromTo("#cut-s2 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},8.6);
+tl.fromTo("#cut-rpm",{opacity:0},{opacity:1,duration:0.4},1);
 tl.fromTo("#cut-ans",{opacity:0,scale:0.94},{opacity:1,scale:1,transformOrigin:"0% 50%",duration:0.4,ease:"back.out(1.4)"},3.4);
 tl.fromTo("#cut-anst",{opacity:0},{opacity:1,duration:0.2},3.4);
-tl.to("#cut-rpm",{opacity:0,duration:0.3},6.2);
-tl.fromTo("#cut-z",{opacity:0},{opacity:1,duration:0.4},7.0);
-tl.fromTo("#cut-path",{opacity:0},{opacity:1,duration:0.4},8.4);
-tl.fromTo("#cut-tool",{x:0,y:-60},{x:0,y:70,duration:0.8,ease:"power2.inOut"},8.6);
-tl.to("#cut-tool",{x:160,duration:1.6,ease:"none"},10.2);
-tl.fromTo("#cut-g1",{attr:{"stroke-dashoffset":1}},{attr:{"stroke-dashoffset":0},duration:1.6,ease:"none"},10.2);
+tl.to("#cut-rpm",{opacity:0,duration:0.3},8.2);
+tl.fromTo("#cut-z",{opacity:0},{opacity:1,duration:0.4},9);
+tl.fromTo("#cut-path",{opacity:0},{opacity:1,duration:0.4},10.4);
+tl.fromTo("#cut-tool",{x:0,y:-60},{x:0,y:70,duration:0.8,ease:"power2.inOut"},10.6);
+tl.to("#cut-tool",{x:160,duration:1.6,ease:"none"},12.2);
+tl.fromTo("#cut-g1",{attr:{"stroke-dashoffset":1}},{attr:{"stroke-dashoffset":0},duration:1.6,ease:"none"},12.2);
+tl.fromTo("#cut-m1 span",{opacity:0,y:12},{opacity:1,y:0,duration:0.4,ease:"power3.out"},1.4);
+tl.to("#cut-m1 span",{opacity:0,duration:0.2,ease:"power1.in"},7.96);
+tl.fromTo("#cut-m2 span",{opacity:0,y:12},{opacity:1,y:0,duration:0.4,ease:"power3.out"},3.9);
+tl.to("#cut-m2 span",{opacity:0,duration:0.2,ease:"power1.in"},7.96);
 window.__timelines["cut"] = tl;
 </script>
 </template>

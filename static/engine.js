@@ -496,11 +496,11 @@
   // ---------- guide: the engine's own first lesson ----------
   // These steps teach the engine itself, so they don't depend on any category's facts.
   const GUIDE = [
-    { t: "Add a box", d: "Press Box in the Objects panel.", ok: (s) => s.added },
-    { t: "Move it", d: "Drag it in the 2D view, or type a new X or Y in the Inspector.", ok: (s) => s.moved },
-    { t: "Look at it in 3D", d: "Switch to 3D, then drag in the view to orbit around it.", ok: (s) => s.orbited },
-    { t: "Give it a script", d: "Paste this into its Script box. It runs 60 times a second while playing.", code: "self.x += input.axis(\"x\") * 5 * dt;\nself.y += input.axis(\"y\") * 5 * dt;", ok: (s) => s.scripted },
-    { t: "Play it", d: "Press Play, then use the arrow keys. Stop puts everything back where it was.", ok: (s) => s.playedMove },
+    { t: "Add a box", d: "Press Box in the Objects panel. A box appears in the view, already selected.", ok: (s) => s.added },
+    { t: "Move it", d: "Drag it in the 2D view. Or type a new X (left and right) or Y (up and down) in the Inspector, the panel that lists the selected object's numbers.", ok: (s) => s.moved },
+    { t: "Look at it in 3D", d: "Switch to 3D, then drag in the view. The camera circles around the box (this is called orbiting).", ok: (s) => s.orbited },
+    { t: "Give it a script", d: "A script is a few lines of code the object runs while the scene plays, 60 times a second. Paste this into its Script box. self.x is the box's X position, and += adds to it. input.axis(\"x\") is 1 while you hold the right arrow, -1 while you hold the left, and 0 otherwise; \"y\" works the same with up and down. dt is one step, 1/60 of a second, so the box moves 5 units a second.", code: "self.x += input.axis(\"x\") * 5 * dt;\nself.y += input.axis(\"y\") * 5 * dt;", ok: (s) => s.scripted },
+    { t: "Play it", d: "Press Play, then hold the arrow keys (or W, A, S, D). Stop puts everything back where it was.", ok: (s) => s.playedMove },
   ];
 
   const EXAMPLE = () => ({

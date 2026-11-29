@@ -5,6 +5,9 @@
 .line{position:absolute;left:140px;top:104px;width:1640px;font:800 72px/1.12 Nunito;color:#2e2a24}
 .line span{display:inline-block}
 .hl{display:inline-block;background:#ffd75a;padding:0 16px;border-radius:14px}
+.mean{position:absolute;left:140px;width:1640px;font:700 44px/1.25 Nunito;color:#2e2a24}
+.mean span{display:inline-block}
+.mean b{font-weight:900;color:#c22a3a}
 .src{position:absolute;left:140px;top:986px;width:1640px;font:800 30px/1.2 Nunito;color:#645b4e}
 .src span{display:inline-block}
 text{font-family:Nunito;font-weight:800}
@@ -22,8 +25,9 @@ text{font-family:Nunito;font-weight:800}
 <g id="units-mark"><polygon points="1690,500 1714,460 1666,460" fill="#c22a3a"/><text x="1690" y="440" font-size="36" fill="#c22a3a" text-anchor="middle">50.35</text></g></g></svg>
 <div id="units-l1" class="clip line" data-hold data-start="0.2" data-duration="6.6"><span>Every number has a unit. 1 inch is exactly <span class="hl">25.4 mm</span></span></div>
 <div id="units-s1" class="clip src" data-hold data-start="0.2" data-duration="6.6"><span>NIST, the international inch. 2 × 25.4 = 50.8 is computed</span></div>
-<div id="units-l2" class="clip line" data-hold data-start="7.2" data-duration="6.8"><span>No part is perfect, so the drawing gives a tolerance</span></div>
-<div id="units-s2" class="clip src" data-hold data-start="7.2" data-duration="6.8"><span>ISO 2768-1 class m: 50 mm ± 0.3 mm</span></div>
+<div id="units-l2" class="clip line" data-hold data-start="7.2" data-duration="8.8"><span>No part is perfect, so the drawing gives a tolerance</span></div>
+<div id="units-m2" class="clip mean" data-hold data-start="8.7" data-duration="7.3" style="top:884px"><span><b>&#177;</b> means plus or minus: up to 0.3 mm over or under is good</span></div>
+<div id="units-s2" class="clip src" data-hold data-start="7.2" data-duration="8.8"><span>ISO 2768-1 class m: 50 mm ± 0.3 mm</span></div>
 </div>
 <script>
 const tl = gsap.timeline({ paused: true });
@@ -39,6 +43,7 @@ tl.to("#units-dlab",{attr:{"font-size":48},duration:0.01},3.4);
 tl.fromTo("#units-tol",{opacity:0},{opacity:1,duration:0.4},8.2);
 tl.fromTo("#units-mark",{x:-210},{x:0,duration:1.2,ease:"power2.inOut"},10.0);
 tl.to("#units-mark polygon",{attr:{fill:"#c22a3a"},duration:0.01},11.2);
+tl.fromTo("#units-m2 span",{opacity:0,y:12},{opacity:1,y:0,duration:0.4,ease:"power3.out"},8.7);
 window.__timelines["units"] = tl;
 </script>
 </template>

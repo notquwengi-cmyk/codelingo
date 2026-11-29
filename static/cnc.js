@@ -1318,15 +1318,15 @@ M30
   const rpm = (k, v, d) => Math.round((k * v) / (Math.PI * d));
   const GEN = {
     rpmIn() { const v = pick([300, 400, 500, 600, 700, 800]), d = pick([0.25, 0.375, 0.5, 0.75, 1]), a = rpm(12, v, d);
-      return { q: `${v} SFM with a ${d} in cutter. RPM? (Use 12 × SFM / (π × D).)`, ans: a, tol: 3, why: `12 × ${v} / (π × ${d}) = ${a} RPM. Worked from the formula.` }; },
+      return { q: `${v} SFM with a ${d} in cutter. RPM? (Use 12 × SFM / (π × D).)`, ans: a, tol: 3, why: `12 × ${v} = ${12 * v}. π × ${d} = ${fx(Math.PI * d, 3)}. ${12 * v} / ${fx(Math.PI * d, 3)} = ${a} RPM. Worked from the formula.` }; },
     g96() { const v = pick([300, 400, 500, 600]), d = pick([1, 1.5, 2, 2.5, 3, 4]), a = rpm(12, v, d);
       return { q: `G96 S${v} (SFM) at a ${d.toFixed(1)} in diameter. RPM?`, ans: a, tol: 1, why: `12 × ${v} / (π × ${d}) = ${a}.` }; },
     rpmDrill() { const d = pick([0.25, 0.375, 0.5, 0.625, 0.75]), a = rpm(12, 100, d);
       return { q: `HSS drill, 100 SFM, ${d} in diameter. RPM?`, ans: a, tol: 1, why: `12 × 100 / (π × ${d}) = ${a}.` }; },
     rpmMm() { const v = pick([100, 150, 200, 250, 300]), d = pick([6, 8, 10, 12, 16, 20]), a = rpm(1000, v, d);
-      return { q: `Metric: ${v} m/min with a ${d} mm cutter. RPM?`, ans: a, tol: 3, why: `1000 × ${v} / (π × ${d}) = ${a} RPM.` }; },
+      return { q: `Metric: ${v} m/min with a ${d} mm cutter. RPM? (Use 1000 × Vc / (π × D).)`, ans: a, tol: 3, why: `1000 × ${v} = ${1000 * v}. π × ${d} = ${fx(Math.PI * d, 2)}. ${1000 * v} / ${fx(Math.PI * d, 2)} = ${a} RPM.` }; },
     ipm() { const n = pick([2000, 2500, 3000, 3500, 4000, 4500, 5000]), z = pick([2, 3, 4]), f = pick([0.001, 0.0015, 0.002, 0.003]), a = n * z * f;
-      return { q: `${n} RPM, ${z} teeth, ${f} in per tooth. Feed in inches per minute?`, ans: +a.toFixed(2), tol: 0.1, why: `${n} × ${z} × ${f} = ${fx(a, 2)} ipm.` }; },
+      return { q: `${n} RPM, ${z} teeth, ${f} in per tooth. Feed in inches per minute?`, ans: +a.toFixed(2), tol: 0.1, why: `RPM × teeth × chip load = ${n} × ${z} × ${f} = ${fx(a, 2)} ipm.` }; },
     rctf() { const p = pick([5, 10, 15, 20, 25, 30, 40]), x = 1 - (2 * p) / 100, a = 1 / Math.sqrt(1 - x * x);
       return { q: `RCTF at ${p}% radial stepover?`, ans: +a.toFixed(3), tol: 0.002, why: `1 / √(1 − ${fx(x, 2)}²) = ${fx(a, 3)}.` }; },
     taylor() { const v = pick([300, 375, 500, 600, 750]), a = (1500 / v) ** 4;
@@ -1340,7 +1340,7 @@ M30
     cutTime(q) { const L = pick([60, 90, 120, 150, 200, 240, 300, 360, 450]), F = pick([100, 120, 150, 180, 200, 240, 300, 450, 600]), a = L / F;
       return { q: `${/^Quoting/.test(q.q) ? "Quoting a" : "A"} ${L} mm cut at ${F} mm/min. Cut time in minutes?`, ans: +a.toFixed(2), tol: 0.01, why: `Tc = length / feed = ${L} / ${F} = ${fx(a, 2)} min.` }; },
     tur() { const t = pick([0.01, 0.02, 0.04, 0.05, 0.08, 0.1, 0.2]), a = t / 4;
-      return { q: `Tolerance ±${t} mm at a 4:1 TUR. Largest acceptable uncertainty, in mm?`, ans: +a.toFixed(4), tol: 0.0001, why: `${t} / 4 = ${fx(a, 4)} mm. Worked from the 4:1 rule.` }; },
+      return { q: `Tolerance ±${t} mm. With the 4:1 rule (TUR, the test uncertainty ratio), what is the largest measurement uncertainty you can accept, in mm?`, ans: +a.toFixed(4), tol: 0.0001, why: `${t} / 4 = ${fx(a, 4)} mm. Worked from the 4:1 rule.` }; },
     mic() { const sl = int(2, 49) / 2, th = int(0, 49) / 100, ve = int(0, 9) / 1000, a = sl + th + ve;
       return { q: `Micrometer: sleeve ${sl.toFixed(1)} mm, thimble ${th.toFixed(2)} mm, vernier ${ve.toFixed(3)} mm. Reading?`, ans: +a.toFixed(3), tol: 0.0005,
         why: `${sl.toFixed(1)} + ${th.toFixed(2)} + ${ve.toFixed(3)} = ${a.toFixed(3)} mm. Same method as the Starrett example.` }; },
@@ -1348,7 +1348,7 @@ M30
       return { q: `Position ${ins(pos)} at MMC on a hole with MMC ${ins(m)}. The hole measures ${ins(m + b)}. Total allowed position tolerance?`, ans: +(pos + b).toFixed(3), tol: 0.0002,
         why: `Bonus = ${ins(m + b)} − ${ins(m)} = ${ins(b)}. Total = ${ins(pos)} + ${ins(b)} = ${ins(pos + b)}. Worked from the bonus rule.` }; },
     xRad() { const x = pick([1, 1.5, 2, 2.5, 3, 4, 5]);
-      return { q: `A Fanuc lathe tool sits at X${x.toFixed(1)}. How far is the tip from the centreline, in inches?`, ans: x / 2, tol: 0.0001, why: `X is a diameter, so the tip is ${fx(x / 2, 2)} from the centre.` }; },
+      return { q: `A Fanuc lathe tool sits at X${x.toFixed(1)}. How far is the tip from the centre line, in inches?`, ans: x / 2, tol: 0.0001, why: `X is the diameter, the full width, so the tip is half of it: ${x} / 2 = ${fx(x / 2, 2)} from the centre.` }; },
     wearX() { const d = int(1, 6) / 1000, over = Math.random() < 0.5;
       return { q: `A turned diameter measures ${d.toFixed(3)} in ${over ? "oversize" : "undersize"}. By how much do you change the X wear offset? (Sign matters.)`, ans: over ? -d : d, tol: 0.00001,
         why: `X is a diameter, so the full ${d.toFixed(3)} ${over ? "comes off" : "goes back on"}. Worked from the X-is-diameter rule.` }; },
@@ -1362,10 +1362,10 @@ M30
       return { q: `uc ${u}, k = 2. Expanded uncertainty U?`, ans: +(2 * u).toFixed(3), tol: 0.0001, why: `U = k × uc = 2 × ${u} = ${fx(2 * u, 3)}.` }; },
     clear() { const t = pick([1, 1.5, 2, 3, 4, 5]), a = +(t * 0.1).toFixed(2);
       return { q: `Using the 10% shop rule, what's the per-side clearance for ${t} mm mild steel, in mm?`, ans: a, tol: 0.001, why: `10% × ${t} mm = ${a} mm per side.` }; },
-    in2mm() { const v = pick([0.25, 0.5, 0.75, 1, 1.5, 2, 3]), a = +(v * 25.4).toFixed(3); return { q: `A drawing says ${v.toFixed(3)} in. How many millimetres is that?`, ans: a, tol: 0.001, why: `${v} × 25.4 = ${a} mm.` }; },
-    mm2in() { const v = pick([6.35, 12.7, 19.05, 25.4, 38.1, 50.8]), a = +(v / 25.4).toFixed(4); return { q: `A part is ${v} mm long. How many inches is that?`, ans: a, tol: 0.0005, why: `${v} / 25.4 = ${a.toFixed(3)} in.` }; },
+    in2mm() { const v = pick([0.25, 0.5, 0.75, 1, 1.5, 2, 3]), a = +(v * 25.4).toFixed(3); return { q: `A drawing says ${v.toFixed(3)} in. How many millimetres is that?`, ans: a, tol: 0.001, why: `Inches to mm: multiply by 25.4. ${v} × 25.4 = ${a} mm.` }; },
+    mm2in() { const v = pick([6.35, 12.7, 19.05, 25.4, 38.1, 50.8]), a = +(v / 25.4).toFixed(4); return { q: `A part is ${v} mm long. How many inches is that?`, ans: a, tol: 0.0005, why: `mm to inches: divide by 25.4. ${v} / 25.4 = ${a.toFixed(3)} in.` }; },
     tolHi() { const n = pick([20, 40, 50, 60, 80]), t = pick([0.1, 0.2, 0.3]), lo = Math.random() < 0.5, a = +(lo ? n - t : n + t).toFixed(3);
-      return { q: `The size is ${n} ± ${t} mm. What is the ${lo ? "smallest" : "largest"} good size, in mm?`, ans: a, tol: 0.0001, why: `${n} ${lo ? "−" : "+"} ${t} = ${a} mm.` }; },
+      return { q: `The size is ${n} ± ${t} mm. What is the ${lo ? "smallest" : "largest"} good size, in mm?`, ans: a, tol: 0.0001, why: `± means plus or minus, so the ${lo ? "smallest" : "largest"} good size is ${n} ${lo ? "−" : "+"} ${t} = ${a} mm.` }; },
   };
   const fresh = (q) => (q.g && GEN[q.g] ? { ...q, ...GEN[q.g](q) } : q);
   // A small stable hash, so each role gets its own picks that stay put between visits.
@@ -1464,76 +1464,77 @@ M30
   const OSHA_LOTO = "OSHA 29 CFR 1910.147";
   const BEGIN = [
     { title: "What CNC machinists do", sub: "The job, in O*NET's words", facts: [
-      ["A CNC operator (O*NET 51-9161) sets up and runs computer-controlled machines that cut metal or plastic: mounting and aligning tools, fixtures and parts, and checking finished sizes.", "O*NET 51-9161.00"],
-      ["A machinist (O*NET 51-4041) works out dimensions and tolerances with micrometers and calipers, machines parts to the drawing on lathes, mills and grinders, and checks the finished parts with precision instruments.", "O*NET 51-4041.00"],
-      ["Operators usually train from a few days to a year (Job Zone 1 to 2). Machinists need medium preparation (Job Zone 3), often an apprenticeship.", SRC.onet],
+      ["CNC means computer numerical control: a computer moves the machine by following the numbers in a program. A CNC operator (O*NET 51-9161) sets up and runs these machines, which cut metal or plastic. That means fitting the cutting tools, the holders that grip the part (fixtures) and the part itself (the workpiece), lining them up, and checking the finished sizes.", "O*NET 51-9161.00"],
+      ["A machinist (O*NET 51-4041) works out sizes and how far off each one may be (the tolerance), using micrometers and calipers, which are precise measuring tools. Machinists cut parts to the drawing on lathes (the part spins), mills (the cutter spins) and grinders, then check them.", "O*NET 51-4041.00"],
+      ["O*NET sorts jobs into Job Zones by how much preparation they need, from 1 (little or none) to 5 (a lot). Operators are in Zone 1 to 2: a few days to a year of training. Machinists are in Zone 3, often through an apprenticeship, which is paid training on the job.", SRC.onet],
       ["Every CNC role builds on the same five things: units, measuring, speeds and feeds, axes and code, and safety. These six units teach them from scratch. The role track comes after.", SRC.rep],
     ], qs: [
-      { k: "mc", q: "A part comes off the machine. What does O*NET say an operator does next?", a: ["Checks its dimensions with precision instruments", "Ships it straight away", "Rewrites the program", "Orders new stock"], why: "O*NET 51-9161 lists checking finished dimensions with precision instruments." },
-      { k: "mc", q: "Which tools does O*NET name for a machinist working out dimensions and tolerances?", a: ["Micrometers and vernier calipers", "Tape measures and spirit levels", "Multimeters", "Torque wrenches"], why: "O*NET 51-4041: calculate dimensions and tolerances using micrometers or vernier calipers." },
-      { k: "mc", q: "Mounting and aligning the tools, fixtures and workpiece is part of…", a: ["Setting up the machine", "Programming in CAM", "Inspecting on a CMM", "Writing the drawing"], why: "O*NET 51-9161 lists mounting and aligning tools, fixtures and workpieces as setup work." },
-      { k: "mc", q: "Which job usually needs less training to start?", a: ["CNC operator (51-9161)", "Machinist (51-4041)", "They need the same", "Tool and die maker (51-4111)"], why: "Operators sit in Job Zone 1 to 2; machinists and tool and die makers in Zone 3." },
+      { k: "mc", q: "A part comes off the machine. What does O*NET say an operator does next?", a: ["Checks its sizes with precise measuring tools", "Ships it straight away", "Rewrites the program", "Orders new metal"], why: "O*NET 51-9161 lists checking finished sizes with precision measuring instruments." },
+      { k: "mc", q: "Which tools does O*NET name for a machinist working out sizes and tolerances?", a: ["Micrometers and calipers", "Tape measures and spirit levels", "Multimeters", "Torque wrenches"], why: "O*NET 51-4041: calculate dimensions and tolerances using micrometers or vernier calipers." },
+      { k: "mc", q: "Fitting and lining up the tools, the fixtures and the workpiece is part of…", a: ["Setting up the machine", "Writing the program", "Inspecting the finished part", "Drawing the part"], why: "O*NET 51-9161 lists mounting and aligning tools, fixtures and workpieces as setup work." },
+      { k: "mc", q: "Which job usually needs less training to start?", a: ["CNC operator (51-9161)", "Machinist (51-4041)", "They need the same", "Tool and die maker (51-4111)"], why: "Operators are in Job Zone 1 to 2; machinists and tool and die makers in Zone 3." },
     ] },
     { title: "Inches, millimetres and tolerances", sub: "Reading the numbers on a drawing", facts: [
-      ["One inch is exactly 25.4 mm. Shops use both, so the first thing to check on a drawing or a program is which one it uses.", "NIST, the international inch"],
-      ["Worked example: a drawing says 2.000 in. 2 × 25.4 = 50.8 mm. Backwards, 12.7 mm / 25.4 = 0.500 in.", "Worked from 1 in = 25.4 mm"],
-      ["No part comes out exactly to size, so the drawing says how far off it may be: the tolerance. Where a size has none of its own, a general standard such as ISO 2768-1 sets it. Under class m a 50 mm length may be ±0.3 mm.", "ISO 2768-1, via the report"],
-      ["Worked example: 50 ± 0.3 mm means anything from 49.7 to 50.3 mm is a good part. 50.35 is scrap, even though it is close.", "Worked from ISO 2768-1 class m"],
-      ["Drawings show views from different sides. ISO drawings use first-angle projection by default and ASME drawings third-angle. Check the projection symbol before you read a view.", SRC.rep],
+      ["One inch (in) is exactly 25.4 millimetres (mm). Shops use both, so the first thing to check on a drawing or a program is which one it uses.", "NIST, the international inch"],
+      ["To turn inches into mm, multiply by 25.4: a drawing that says 2.000 in means 2 × 25.4 = 50.8 mm. To go back, divide: 12.7 mm / 25.4 = 0.500 in.", "Worked from 1 in = 25.4 mm"],
+      ["No part comes out exactly to size, so the drawing says how far off it may be: the tolerance. ± means plus or minus, so 50 ± 0.3 mm allows 0.3 mm over or under. Where a size has no tolerance written next to it, a general rule book (a standard) such as ISO 2768-1 sets one. In its medium class, called m, a 50 mm length may be ±0.3 mm.", "ISO 2768-1, via the report"],
+      ["Worked example: 50 ± 0.3 mm means anything from 49.7 (50 − 0.3) to 50.3 (50 + 0.3) is a good part. 50.35 is scrap, a part that can't be used, even though it is close.", "Worked from ISO 2768-1 class m"],
+      ["A drawing shows the part from several sides, called views. They can be laid out in two ways. ISO, the international standards body, uses first-angle by default; ASME, the American one, uses third-angle. A small symbol on the drawing says which, so check it before you read a view.", SRC.rep],
     ], qs: [
       { k: "num", g: "in2mm", q: "A drawing says 2.000 in. How many millimetres is that?", ans: 50.8, tol: 0.001, unit: "mm", why: "2 × 25.4 = 50.8 mm." },
       { k: "num", g: "mm2in", q: "A part is 12.7 mm long. How many inches is that?", ans: 0.5, tol: 0.0005, unit: "in", why: "12.7 / 25.4 = 0.500 in." },
       { k: "num", g: "tolHi", q: "The size is 50 ± 0.3 mm. What is the largest good size, in mm?", ans: 50.3, tol: 0.0001, unit: "mm", why: "50 + 0.3 = 50.3 mm." },
-      { k: "mc", q: "A part should be 50 ± 0.3 mm and measures 50.35 mm. Is it good?", a: ["No, it is over 50.3", "Yes, it is close enough", "Yes, because 0.35 rounds to 0.3", "Only if it is a hole"], why: "The limit is 50.3. Close is not inside." },
-      { k: "mc", q: "An ISO drawing has no projection note. Which projection should you assume?", a: ["First-angle", "Third-angle", "Isometric", "There is no default"], why: "ISO defaults to first-angle. ASME defaults to third-angle." },
+      { k: "mc", q: "A part should be 50 ± 0.3 mm and measures 50.35 mm. Is it good?", a: ["No, it is over 50.3", "Yes, it is close enough", "Yes, because 0.35 rounds to 0.3", "Only if it is a hole"], why: "The largest good size is 50.3. Close is not inside." },
+      { k: "mc", q: "An ISO drawing has no note about how its views are laid out. Which layout should you assume?", a: ["First-angle", "Third-angle", "Isometric", "There is no default"], why: "ISO defaults to first-angle. ASME defaults to third-angle." },
     ] },
     { title: "Measuring a part", sub: "Calipers, micrometers and what a reading means", facts: [
-      ["A digital caliper that shows 0.01 mm may only be accurate to ±0.02 mm. What the display shows (resolution) is not what it can guarantee (accuracy).", "Mitutoyo"],
-      ["Worked example: the caliper reads 25.43 mm, accurate to ±0.02. The true size is somewhere from 25.41 to 25.45 mm.", "Worked from the Mitutoyo specification"],
-      ["A micrometer reading adds up its scales: sleeve, thimble, then vernier. 6 + 0.21 + 0.003 = 6.213 mm.", "Starrett"],
-      ["Your measuring tool should be at least four times better than the tolerance: its uncertainty a quarter of the tolerance or less (a 4:1 ratio).", "Mitutoyo / ANSI Z540.3"],
-      ["Length is defined at 20 °C. A warm part straight off the machine measures bigger than it will be once it cools.", "ISO 1"],
+      ["A caliper measures by closing two jaws on the part. A digital one that shows 0.01 mm steps may only be accurate to ±0.02 mm. The smallest step it shows is its resolution. How close to the true size it is promised to be is its accuracy. They are not the same.", "Mitutoyo"],
+      ["Worked example: the caliper reads 25.43 mm, accurate to ±0.02. The true size is somewhere from 25.41 (25.43 − 0.02) to 25.45 (25.43 + 0.02) mm.", "Worked from the Mitutoyo specification"],
+      ["A micrometer measures by turning a fine screw. You add up three scales: the sleeve (the fixed barrel, in 0.5 mm steps), the thimble (the part you turn, in 0.01 mm steps) and the vernier (a fine scale, in 0.001 mm steps). 6 + 0.21 + 0.003 = 6.213 mm.", "Starrett"],
+      ["Uncertainty is how far a measurement might be from the true size. Your measuring tool should be at least four times better than the tolerance: its uncertainty a quarter of the tolerance or less. This is the 4:1 rule.", "Mitutoyo / ANSI Z540.3"],
+      ["Length is defined at 20 °C. Metal grows a little when it is warm, so a part straight off the machine measures bigger than it will be once it cools.", "ISO 1"],
     ], qs: [
-      { k: "mc", q: "A caliper shows 0.01 mm steps. Can you trust it to 0.01 mm?", a: ["No, its accuracy is ±0.02 mm", "Yes, that's what it shows", "Yes, if the battery is new", "Only above 200 mm"], why: "Resolution is what it shows. Accuracy is what it guarantees." },
+      { k: "mc", q: "A caliper shows 0.01 mm steps. Can you trust it to 0.01 mm?", a: ["No, its accuracy is ±0.02 mm", "Yes, that's what it shows", "Yes, if the battery is new", "Only above 200 mm"], why: "Resolution is the smallest step it shows. Accuracy is how close it is promised to be." },
       { k: "num", g: "mic", q: "Micrometer: sleeve 7.5 mm, thimble 0.28 mm, vernier 0.002 mm. Reading?", ans: 7.782, tol: 0.0005, unit: "mm", why: "7.5 + 0.28 + 0.002 = 7.782 mm." },
-      { k: "num", g: "tur", q: "Tolerance ±0.04 mm. At 4:1, what is the largest measurement uncertainty you can accept?", ans: 0.01, tol: 0.0005, unit: "mm", why: "0.04 / 4 = 0.01 mm." },
+      { k: "num", g: "tur", q: "Tolerance ±0.04 mm. With the 4:1 rule, what is the largest measurement uncertainty you can accept?", ans: 0.01, tol: 0.0005, unit: "mm", why: "0.04 / 4 = 0.01 mm." },
       { k: "mc", q: "At what temperature is length defined?", a: ["20 °C", "0 °C", "25 °C", "Whatever the shop is"], why: "ISO 1 sets 20 °C." },
       { k: "order", q: "Put a micrometer reading together in order.", lines: ["Read the sleeve", "Add the thimble", "Add the vernier", "Write the total"], why: "Sleeve first, then thimble, then vernier, then add them up." },
     ] },
     { title: "Speed and feed", sub: "How fast it spins, how fast it moves", facts: [
-      ["Cutting speed is how fast the edge passes the metal. Spindle speed comes from it: RPM = 12 × SFM / (π × D) with D in inches, or n = 1000 × Vc / (π × D) with Vc in m/min and D in mm.", "UPenn, Wikipedia"],
+      ["The spindle is the part of the machine that spins. Its speed is in RPM, revolutions (turns) per minute. Cutting speed is how fast the cutting edge passes the metal: SFM, surface feet per minute, or m/min in metric.", "UPenn, Wikipedia"],
+      ["RPM comes from cutting speed: RPM = 12 × SFM / (π × D). D is the cutter's diameter, its width across, in inches. π (pi) is about 3.14. The 12 turns feet into inches. In metric: RPM = 1000 × Vc / (π × D), with Vc in m/min and D in mm.", "UPenn, Wikipedia"],
       ["Worked example: 600 SFM with a 0.5 in cutter. 12 × 600 = 7200. π × 0.5 = 1.571. 7200 / 1.571 = 4584 RPM. A smaller cutter needs more RPM for the same speed.", "Worked from the formula"],
-      ["Milling feed = RPM × number of teeth × chip load per tooth. Worked example: 4584 RPM, 3 teeth, 0.002 in per tooth gives 4584 × 3 × 0.002 = 27.5 inches per minute.", SRC.rep],
+      ["Feed is how fast the cutter moves through the metal, here in inches per minute (ipm). Each tooth takes a small bite, the chip load. Feed = RPM × number of teeth × chip load. 4584 RPM, 3 teeth, 0.002 in per tooth: 4584 × 3 × 0.002 = 27.5 ipm.", SRC.rep],
       ["Cut time = length / feed rate. 120 mm at 240 mm/min takes 0.5 minutes.", SRC.rep],
     ], qs: [
-      { k: "num", g: "rpmIn", q: "600 SFM with a 0.5 in cutter. RPM? (Use 12 × SFM / (π × D).)", ans: 4584, tol: 3, unit: "RPM", why: "12 × 600 / (π × 0.5) = 4584 RPM." },
-      { k: "num", g: "rpmMm", q: "Metric: 200 m/min with a 10 mm cutter. RPM?", ans: 6366, tol: 3, unit: "RPM", why: "1000 × 200 / (π × 10) = 6366 RPM." },
+      { k: "num", g: "rpmIn", q: "600 SFM with a 0.5 in cutter. RPM? (Use 12 × SFM / (π × D).)", ans: 4584, tol: 3, unit: "RPM", why: "12 × 600 = 7200. π × 0.5 = 1.571. 7200 / 1.571 = 4584 RPM." },
+      { k: "num", g: "rpmMm", q: "Metric: 200 m/min with a 10 mm cutter. RPM? (Use 1000 × Vc / (π × D).)", ans: 6366, tol: 3, unit: "RPM", why: "1000 × 200 = 200000. π × 10 = 31.42. 200000 / 31.42 = 6366 RPM." },
       { k: "num", g: "ipm", q: "4584 RPM, 3 teeth, 0.002 in per tooth. Feed in inches per minute?", ans: 27.5, tol: 0.1, unit: "ipm", why: "4584 × 3 × 0.002 = 27.5 ipm." },
       { k: "mc", q: "Same cutting speed, but a cutter half the diameter. The RPM…", a: ["Doubles", "Halves", "Stays the same", "Goes up four times"], why: "D is on the bottom of the formula, so half the D gives twice the RPM." },
       { k: "mc", q: "Someone puts 12.7 into the inch formula for a 12.7 mm cutter. What happens?", a: ["The RPM comes out about 25 times too low", "Nothing, it's the same cutter", "The RPM comes out 25 times too high", "The feed doubles"], why: "The inch formula wants 0.5 in. 12.7 is 25.4 times bigger, so the RPM is 25.4 times too small." },
     ] },
     { title: "Axes and your first G-code", sub: "X, Y, Z and the codes that move them", facts: [
-      ["Machine axes follow ISO 841: Z runs along the spindle, X and Y make a right-handed set with it, and A, B, C turn about X, Y, Z. You program as if the tool moves.", "ISO 841"],
-      ["A program is lines of codes. G00 is a rapid move, G01 a straight cut at the feed rate F. S sets the spindle speed, M03 starts it clockwise, M08 turns the coolant on.", "Haas, LinuxCNC"],
-      ["A work offset such as G54 tells the machine where the part's zero is. G43 H01 adds the length of tool 1, so Z means the tip of the tool.", "Haas, LinuxCNC"],
-      ["On a lathe, X is the diameter (on Fanuc-style and Haas controls). A tool at X2.0 is 1.0 from the centreline.", "Haas"],
-      ["Worked example: G00 X1. Y1. / Z0.1 / S2000 M03 / G01 Z-0.1 F10. Rapid over the spot, rapid to just above the part, start the spindle, then feed into the metal.", "Worked from the code meanings above"],
+      ["An axis is a direction the machine can move in. ISO 841 names them: Z runs along the spindle, and X and Y are at right angles to it. A, B and C are turns around X, Y and Z. You write the program as if the tool moves, even when the table moves the part instead.", "ISO 841"],
+      ["A CNC program, called G-code, is lines of short codes: a letter and a number. G00 is a rapid move through the air. G01 is a straight cut at the feed rate F. S sets the spindle speed, M03 starts it turning clockwise, and M08 turns on the coolant, the liquid that cools the cut.", "Haas, LinuxCNC"],
+      ["The machine must know where the part is. A work offset such as G54 stores where the part's zero point is. G43 H01 adds the length of tool 1, so Z means the tip of the tool.", "Haas, LinuxCNC"],
+      ["On a lathe, X is the diameter, the full width across the part (on Fanuc-style and Haas controls). So a tool at X2.0 is 1.0 from the centre line.", "Haas"],
+      ["Worked example: G00 X1. Y1., then Z0.1, then S2000 M03, then G01 Z-0.1 F10. That means: rapid over the spot, rapid to just above the part, start the spindle, then feed 0.1 into the metal.", "Worked from the code meanings above"],
     ], qs: [
       { k: "mc", q: "Which axis runs along the spindle?", a: ["Z", "X", "Y", "A"], why: "ISO 841: Z is parallel to the spindle." },
-      { k: "mc", q: "What is the difference between G00 and G01?", a: ["G00 moves at rapid; G01 cuts at the feed rate", "G00 cuts; G01 moves at rapid", "G00 is for lathes only", "They are the same"], why: "G00 is rapid positioning. G01 is a straight move at F." },
-      { k: "num", g: "xRad", q: "A lathe tool sits at X2.0. How far is the tip from the centreline, in inches?", ans: 1, tol: 0, unit: "in", why: "X is a diameter, so the tip is 1.0 from the centre." },
+      { k: "mc", q: "What is the difference between G00 and G01?", a: ["G00 moves at rapid; G01 cuts at the feed rate", "G00 cuts; G01 moves at rapid", "G00 is for lathes only", "They are the same"], why: "G00 is a rapid move through the air. G01 is a straight cut at the feed rate F." },
+      { k: "num", g: "xRad", q: "A lathe tool sits at X2.0. How far is the tip from the centre line, in inches?", ans: 1, tol: 0, unit: "in", why: "X is the diameter, the full width, so the tip is half of it: 1.0 from the centre." },
       { k: "type", q: "Write the code that starts the spindle clockwise.", ans: ["M03"], why: "M03 is spindle on, clockwise." },
       { k: "order", q: "Put these lines in order for a first cut.", lines: ["G00 X1. Y1.", "Z0.1", "S2000 M03", "G01 Z-0.1 F10."], why: "Rapid over the spot, rapid down close, spindle on, then feed into the part. Never feed into metal with the spindle stopped." },
     ] },
     { title: "Safety at the machine", sub: "Guards, lockout and the coolant mist", facts: [
-      ["OSHA 1910.212 requires machines to be guarded, so hands can't reach the cutting zone. In the UK, PUWER regulation 11 puts fixed guards first.", "OSHA, HSE / PUWER"],
-      ["Before anyone reaches into a machine to clear or fix it, its energy is locked out. OSHA's six steps: prepare, shut down, isolate, apply lockout devices, relieve stored energy, verify.", OSHA_LOTO],
-      ["A stop button is not an energy-isolating device: someone else can press start. A tag is a warning only. Each lock is removed by the person who put it on.", OSHA_LOTO],
-      ["Metalworking fluid mist is a breathing hazard. NIOSH recommends keeping it below 0.4 mg/m³ (thoracic) over a 10-hour shift.", "NIOSH"],
+      ["A guard is a cover or barrier that keeps hands out of the cutting zone. OSHA, the US workplace safety agency, requires machines to be guarded (rule 1910.212). In the UK, PUWER, the work equipment regulations, puts fixed guards first in regulation 11.", "OSHA, HSE / PUWER"],
+      ["Lockout means cutting a machine off from its energy (electricity, air, oil pressure, springs) and fitting your own padlock, so nobody can start it while you work. OSHA's six steps: prepare, shut down, isolate, apply lockout devices, relieve stored energy, verify.", OSHA_LOTO],
+      ["A stop button is not a lock: someone else can press start. A tag is a warning only. Each lock is removed by the person who put it on.", OSHA_LOTO],
+      ["Coolant (metalworking fluid) can make a fine mist that harms your lungs. NIOSH, the US agency that researches work safety, recommends keeping it below 0.4 mg/m³ over a 10-hour shift. mg/m³ means milligrams in each cubic metre of air; this limit counts the part that reaches the chest (thoracic).", "NIOSH"],
     ], qs: [
       { k: "order", q: "Put OSHA's six lockout steps in order.", lines: ["Prepare for shutdown", "Shut the machine down", "Isolate it from its energy", "Apply lockout devices", "Relieve stored energy", "Verify the isolation"], why: "Prepare, shut down, isolate, lock out, relieve stored energy, verify. Verifying last proves it before anyone reaches in." },
       { k: "mc", q: "A chip wraps around the tool. The spindle is stopped with the stop button. Can you reach in now?", a: ["No, lock out its energy first", "Yes, it's stopped", "Yes, if you're quick", "Only with gloves on"], why: "A stop button isn't a lock. Someone can press start." },
-      { k: "mc", q: "Under PUWER regulation 11, what comes first?", a: ["Fixed guards", "Training", "Warning signs", "Personal protective equipment"], why: "The hierarchy starts with fixed guards." },
+      { k: "mc", q: "Under PUWER regulation 11, what comes first?", a: ["Fixed guards", "Training", "Warning signs", "Personal protective equipment"], why: "The order starts with fixed guards." },
       { k: "num", q: "NIOSH limit for metalworking fluid mist (thoracic), in mg/m³?", ans: 0.4, tol: 0.001, unit: "mg/m³", why: "0.4 thoracic, 0.5 total, over a 10-hour shift." },
       { k: "mc", q: "Who may take off your lock?", a: ["Only you", "Your supervisor", "Anyone on the next shift", "Whoever needs the machine"], why: "Under 1910.147(e)(3) each device is removed by the person who applied it, with one written exception for when they can't be reached." },
     ] },
@@ -2058,10 +2059,10 @@ M30
     on("click", (ev) => {
       const b = ev.target.closest("button"); if (!b) return;
       const a = b.dataset.a;
-      if (a === "run") animateRun();
-      else if (a === "step") step();
+      if (a === "run") { animateRun(); eng.guideFlag?.("cncRun"); }
+      else if (a === "step") { step(); eng.guideFlag?.("cncStep"); }
       else if (a === "reset") { reset(); sfx("unselect"); }
-      else if (a === "sample") { P.program = sample(P.machine, P.dialect); if (P.machine === "mill" && P.units === "inch") Object.assign(P.stock, { w: 4, d: 3, h: 1, zero: "corner" }); if (P.machine === "lathe" && P.units === "inch") Object.assign(P.stock, { dia: 2, len: 3 }); renderControls(); reset(); save(); sfx("select"); if (P.units !== "inch") showNote("The samples are written in inches (G20), so they draw at the right size on mm stock too, converted."); }
+      else if (a === "sample") { eng.guideFlag?.("cncSample"); P.program = sample(P.machine, P.dialect); if (P.machine === "mill" && P.units === "inch") Object.assign(P.stock, { w: 4, d: 3, h: 1, zero: "corner" }); if (P.machine === "lathe" && P.units === "inch") Object.assign(P.stock, { dia: 2, len: 3 }); renderControls(); reset(); save(); sfx("select"); if (P.units !== "inch") showNote("The samples are written in inches (G20), so they draw at the right size on mm stock too, converted."); }
       else if (a === "lsave") libSave();
       else if (a === "lload") libLoad();
       else if (a === "ldel") libDel();
@@ -2092,7 +2093,7 @@ M30
       else if (t.dataset.f) calc();
     });
     on("input", (ev) => {
-      if (ev.target === prog) { P.program = prog.value; result = null; clearTimeout(prog._t); prog._t = setTimeout(save, 600); }
+      if (ev.target === prog) { P.program = prog.value; result = null; eng.guideFlag?.("cncEdit"); clearTimeout(prog._t); prog._t = setTimeout(save, 600); }
       else if (ev.target.dataset.f) calc();
       else if (ev.target.dataset.p === "scrub" && result) {
         cancelAnimationFrame(anim);
@@ -2569,26 +2570,49 @@ M30
     // What each role does, for the role picker, and the role that covers the field as a whole.
     about: (name) => ROLES.find((r) => r[0] === name)?.[2] || "",
     general: "CNC Machinist",
+    // The engine guide for this field: run a program and read it, no scripting needed.
+    guide: [
+      { t: "Load a program", d: "In the Simulator tab, press Load sample. The box fills with G-code: one instruction per line.", ok: (s) => s.cncSample || s.cncRun },
+      { t: "Run it", d: "Press Run and watch the tool cut the block in the view. If something is wrong, such as a rapid move into the metal, the simulator lists it.", ok: (s) => s.cncRun },
+      { t: "Read one line", d: "Press Step. The line under the program says in plain words what that line makes the machine do.", ok: (s) => s.cncStep },
+      { t: "Change a number", d: "Change a number in the program, such as the F feed rate or a Z depth, then press Run again and see what changes.", ok: (s) => s.cncEdit },
+    ],
     name: "CNC kit",
     tool: "the simulator",
     research: "CNC",
-    next: "Next, the Simulator tab on the right: press Load sample, then Run. Make your own machine in the Machine tab. Your role's lessons are in the Lessons tab.",
+    next: "Next, write a program of your own in the Simulator tab, or make your own machine in the Machine tab. Your role's lessons are in the Lessons tab.",
     mount,
     unitsFor,
     trackUnits,
     normCode,
     // "Before you start" for new learners: the intro video and six units from scratch.
-    beginner: { key: BEGIN_KEY, video: "cnc-intro", length: "1 min 8 s",
+    beginner: { key: BEGIN_KEY, video: "cnc-intro", length: "1 min 12 s",
       // The video's words, for "Read it instead". Same text and sources as on screen.
       text: [
         ["p", "A CNC machine cuts metal by following numbers. CNC operators set it up, run it and check the parts."], ["src", "O*NET 51-9161.00, CNC Tool Operators"],
         ["p", "Every number has a unit. 1 inch is exactly 25.4 mm. A drawing that says 2.000 in means 50.8 mm."], ["src", "NIST; computed: 2 × 25.4 = 50.8"],
-        ["p", "No part is perfect, so the drawing gives a tolerance. 50 ± 0.3 mm: anything from 49.7 to 50.3 is good."], ["src", "ISO 2768-1 class m"],
-        ["p", "A caliper may show 0.01 mm but only be accurate to ±0.02 mm. What it shows is not what it guarantees."], ["src", "Mitutoyo"],
-        ["p", "Spindle speed comes from cutting speed: RPM = 12 × SFM / (π × D). 600 SFM with a 0.5 in cutter is 4584 RPM."], ["src", "Computed from the formula (UPenn)"],
+        ["p", "No part is perfect, so the drawing gives a tolerance. 50 ± 0.3 mm: anything from 49.7 to 50.3 is good."], ["p", "± means plus or minus: up to 0.3 mm over or under is good."], ["src", "ISO 2768-1 class m"],
+        ["p", "A caliper may show 0.01 mm but only be accurate to ±0.02 mm. What it shows is not what it guarantees."], ["p", "±0.02 mm: the true size can be up to 0.02 mm bigger or smaller."], ["src", "Mitutoyo"],
+        ["p", "Spindle speed comes from cutting speed: RPM = 12 × SFM / (π × D). 600 SFM with a 0.5 in cutter is 4584 RPM."], ["p", "RPM is turns per minute. SFM is how fast the cutting edge moves, in feet per minute."], ["p", "D is the cutter's diameter, in inches. π (pi) is about 3.14."], ["src", "Computed from the formula (UPenn)"],
         ["p", "The program moves the tool. Z runs along the spindle. G00 moves fast through the air. G01 cuts at the feed rate."], ["src", "ISO 841; LinuxCNC"],
         ["p", "Before you reach in, lock out its energy. A stop button is not a lock. The six steps: 1 Prepare, 2 Shut down, 3 Isolate, 4 Lock out, 5 Relieve energy, 6 Verify."], ["src", "OSHA 29 CFR 1910.147"],
         ["p", "Check the units. Measure honestly. Lock out first. Every beginner lesson builds on these three."],
+      ],
+      // Words and symbols in the video. The film explains ±, RPM, SFM, D and π on screen; this list repeats them with the rest.
+      words: [
+        ["CNC", "Computer numerical control: a computer moves the machine by following the numbers in a program."],
+        ["in, mm", "Inches and millimetres. 1 in is exactly 25.4 mm."],
+        ["tolerance", "How far a size may be off and the part still be good."],
+        ["±", "Plus or minus. 50 ± 0.3 means anything from 49.7 to 50.3."],
+        ["caliper", "A measuring tool with two jaws that close on the part."],
+        ["accurate to", "How close to the true size the tool is promised to be. It can be coarser than the steps it shows."],
+        ["spindle", "The part of the machine that spins the cutter (or, on a lathe, the part)."],
+        ["RPM", "Revolutions per minute: how many turns the spindle makes each minute."],
+        ["SFM", "Surface feet per minute: how fast the cutting edge moves past the metal."],
+        ["π, D", "Pi is about 3.14. D is the cutter's diameter, its width across."],
+        ["Z", "The axis that runs along the spindle. X and Y are at right angles to it."],
+        ["G00, G01, F", "G00 is a rapid move through the air. G01 is a straight cut at the feed rate F, how fast the tool moves through the metal."],
+        ["lock out", "Cut a machine off from its energy and fit your own padlock, so nobody can start it while you work."],
       ],
       titles: BEGIN.map((u) => [u.title, u.sub]), units: beginnerUnits },
     _test: { run, sample, normCode, unitsFor, ROLES, makeCut, cutMesh, checkChallenge, CHALLENGES, starter, explain, BEGIN, beginnerUnits, GEN },

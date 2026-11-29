@@ -518,7 +518,7 @@
         : `<p class="t-body">First, a placement check: one question per unit, and it stops at your first miss. You start wherever that is.</p>`;
       const n = kitUnits(A.ob.field, A.ob.role), beg = kitOf(A.ob.field)?.beginner;
       const basics = beg && A.ob.field_level === "none"
-        ? `<p class="t-body">New to ${esc(midSentence(catById(A.ob.field).name))}? Start with <strong>Before you start</strong> on your lessons screen: a ${esc(beg.length)} video and ${WORDS[beg.titles.length] || beg.titles.length} short lessons that explain the basics from scratch, including how to read a formula and what the units mean.</p>`
+        ? `<p class="t-body">New to ${esc(midSentence(catById(A.ob.field).name))}? Start with <strong>Before you start</strong> on your lessons screen: ${beg.video ? `a ${esc(beg.length)} video and ` : ""}${WORDS[beg.titles.length] || beg.titles.length} short lessons that explain the basics from scratch, ${esc(beg.blurb || "including how to read a formula and what the units mean")}.</p>`
         : "";
       const track = A.ob.field
         ? `<p class="t-body">Your role track is <strong>${esc(A.ob.role)}</strong>. It sits on your lessons screen with ${TRACK.length} units. ${n ? `They open one after another, and the ${esc(kitOf(A.ob.field).name)}, a hands-on workspace, has ${esc(kitOf(A.ob.field).tool)}.` : "Its lessons aren't written yet, so the units stay locked until they are."}</p>`
@@ -597,7 +597,7 @@
     const open = A.begOpen ?? (st.field_level === "none" && !allDone);
     if (!open) {
       return `<section class="gd-card begin"><div class="gd-card__body"><div class="goal-row">
-        <div class="spacer"><p class="t-small">Before you start${allDone ? " · Done" : ""}</p><p class="t-body">The basics from scratch: a ${esc(beg.length)} video and ${WORDS[beg.titles.length] || beg.titles.length} short lessons</p></div>
+        <div class="spacer"><p class="t-small">Before you start${allDone ? " · Done" : ""}</p><p class="t-body">The basics from scratch: ${beg.video ? `a ${esc(beg.length)} video and ` : ""}${WORDS[beg.titles.length] || beg.titles.length} short lessons</p></div>
         <button class="link-btn" data-action="begin-toggle">Show</button></div></div></section>`;
     }
     const next = beg.titles.findIndex((_, i) => !done.has(i));
@@ -607,13 +607,13 @@
       return `<li><button type="button" class="track-unit is-${state}" data-action="begin-lesson" data-u="${i}" ${state === "locked" ? "disabled" : ""}
         aria-label="${esc(title)}${state === "done" ? ", done" : state === "locked" ? ", locked" : ""}"><span class="track-num">${num}</span><span class="track-text"><span class="t-body">${esc(title)}</span><span class="t-small">${esc(sub)}</span></span>${state === "done" ? `<span class="t-small">Done</span>` : ""}</button></li>`;
     }).join("");
-    const intro = st.field_level === "none" ? "New to this? Watch the video, then take these lessons. They explain the basics from scratch, and they cost no hearts."
+    const intro = st.field_level === "none" ? (beg.video ? "New to this? Watch the video, then take these lessons." : "New to this? Take these lessons first.") + " They explain the basics from scratch, and they cost no hearts."
       : "A refresher on the basics, if you want one. These lessons cost no hearts.";
     return `<section class="gd-card begin track"><div class="gd-card__body">
       <div class="goal-row"><div class="spacer"><p class="t-small">Before you start</p><p class="t-heading">The basics</p></div>
         <button class="link-btn" data-action="begin-toggle">Hide</button></div>
       <p class="t-small">${intro}</p>
-      ${videoBlock(beg.video, beg.length, beg.text, "Each number on screen names its source.", beg.words)}
+      ${beg.video ? videoBlock(beg.video, beg.length, beg.text, "Each number on screen names its source.", beg.words) : ""}
       <ol class="track-units">${units}</ol>
     </div></section>`;
   }
@@ -644,7 +644,7 @@
     const head = `<div class="goal-row"><div class="spacer"><p class="t-small">Before Unit 1 · ${esc(v.length)} video</p><p class="t-heading">What a ${esc(v.name)} program is</p></div>
         <button class="link-btn" data-action="intro-toggle">${open ? "Hide" : "Show"}</button></div>`;
     const body = open ? `<p class="t-small">A short film: a real ${esc(v.name)} program runs, breaks and runs again. Then "Start here" walks you through it.</p>
-      ${videoBlock(`code-${c.lang.id}`, v.length, v.steps, "Each fact on screen names its source.")}` : "";
+      ${videoBlock(`code-${c.lang.id}`, v.length, v.steps, "Each fact on screen names its source.", v.words)}` : "";
     return `<div class="unit"><section class="gd-card begin intro"><div class="gd-card__body">${head}${body}</div></section></div>`;
   }
 

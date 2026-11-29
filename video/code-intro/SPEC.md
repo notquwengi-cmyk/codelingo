@@ -3,7 +3,7 @@ GOAL:    someone who has never coded can say what a program is: exact instructio
 OUTPUT:  HyperFrames, 1920 x 1080, 30 fps. The app ships 1280 x 720 copies: WebM (VP9) first and MP4 (H.264)
          second, because wry uses a different webview on each platform. Text version in static/videos/code-intro.json.
 BUILD:   one template (gen.py) and one data file (langs.json). `python gen.py <id>` writes index.html and
-         compositions/ for that language; transcript.py writes the text versions from the same data.
+         compositions/ for that language; transcript.py writes the text versions from the same data, and a "Words and symbols in the video" list for each language (only the words that film says).
 TIME:    52 s, or 60 s for languages whose hello program has wrapper lines (Rust, Java, C++, Go, Kotlin). Sound effects on visible actions; no voice or music.
 LOOK:    the Codelingo (Gumdrop) paper, as in mech-intro: ground #f4efe4, ink #2e2a24, muted #645b4e,
          card #fffaf0 with a 6 px ink border, output panel #e6ddca. Highlight sun #ffd75a at 60%. Errors cherry #c22a3a.
