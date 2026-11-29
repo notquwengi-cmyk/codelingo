@@ -677,3 +677,4 @@ button.track-unit:disabled { cursor: default; background: none; }
 .ws-note { color: var(--ink-muted); }
 .ws-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 640px) { .ws-item { grid-template-columns: auto 1fr; } .ws-acts { grid-column: 1 / -1; justify-content: flex-start; } }
+.ws-add.is-drop { outline: 3px dashed var(--sky-500); outline-offset: 4px; }

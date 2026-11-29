@@ -454,7 +454,7 @@
     const eng = createEngine(project);
     const G = project.guide;
     const kit = Engine.kits[opt.category.id];
-    let err = "", raf = 0;
+    let err = "", info = "", raf = 0;
 
     host.innerHTML = `
       <div class="eng" data-kit="${esc(opt.category.id)}">
@@ -485,7 +485,7 @@
             <div class="eng-add">${SHAPES.map((s) => `<button type="button" class="gd-btn gd-btn--sm gd-btn--secondary" data-eng="add" data-s="${s}"><span class="gd-btn__label">${s[0].toUpperCase() + s.slice(1)}</span></button>`).join("")}</div>
             <ul class="eng-list"></ul>
             <div class="eng-row"><button type="button" class="link-btn" data-eng="example">${esc(kit?.example?.label || "Load the example game")}</button><button type="button" class="link-btn" data-eng="clear">Clear the scene</button></div>
-            <div class="eng-row"><button type="button" class="link-btn" data-eng="export">Save scene file</button><button type="button" class="link-btn" data-eng="import">Open scene file</button><button type="button" class="link-btn" data-eng="shot">Save picture</button><input type="file" accept=".json,application/json" hidden data-eng-file></div>
+            <div class="eng-row"><button type="button" class="link-btn" data-eng="export">Save scene file</button><button type="button" class="link-btn" data-eng="import">Open scene file</button><button type="button" class="link-btn" data-eng="tows">Save to workshop</button><button type="button" class="link-btn" data-eng="shot">Save picture</button><input type="file" accept=".json,application/json" hidden data-eng-file></div>
           </div></section>
           <section class="gd-card eng-insp"><h3 class="gd-card__title">Inspector</h3><div class="gd-card__body"></div></section>
           <section class="gd-card eng-ref"><h3 class="gd-card__title">Script reference</h3><div class="gd-card__body t-small">
@@ -571,7 +571,8 @@
       const n = eng.project.entities.length;
       const s = eng.playing ? `${eng.paused ? "Paused" : "Playing"} · ${eng.time.toFixed(2)} s · ${n} object${n === 1 ? "" : "s"}` : `Editing · ${n} object${n === 1 ? "" : "s"} · ${eng.project.mode === "3d" ? "drag to orbit, Shift + drag to pan, wheel to zoom" : "drag to move, drag empty space to pan, wheel to zoom"}${eng.sel != null ? " · arrow keys nudge, Ctrl + D copies" : ""}`;
       const last = eng.logs[eng.logs.length - 1];
-      $(".eng-status").innerHTML = `${esc(s)}${last ? ` · <span class="mono">${esc(last)}</span>` : ""}${err ? `<br><span class="err">${esc(err)}</span>` : ""}`;
+      $(".eng-status").innerHTML = `${esc(s)}${last ? ` · <span class="mono">${esc(last)}</span>` : ""}${err ? `<br><span class="err">${esc(err)}</span>` : info ? `<br><span>${esc(info)}</span>` : ""}`;
+      info = "";
       const hud = $(".eng-hud");
       hud.hidden = !eng.hud; hud.textContent = eng.hud;
     }
@@ -669,6 +670,13 @@
       if (a === "stepf") { eng.stepOnce = true; b.blur(); return; }
       if (a === "export") return download(new Blob([JSON.stringify({ version: 1, mode: eng.project.mode, entities: eng.project.entities }, null, 2)], { type: "application/json" }), `${slugify(opt.role || "scene")}-scene.json`);
       if (a === "import") return $("[data-eng-file]").click();
+      if (a === "tows") {
+        if (!eng.project.entities.length) { err = "The scene is empty, so there's nothing to save."; return renderStatus(); }
+        const body = JSON.stringify({ version: 1, mode: eng.project.mode, entities: eng.project.entities }, null, 2);
+        return toWorkshop(body, { kind: "scene", ext: "json", name: `${opt.role || "My"} scene`, field: opt.category.id })
+          .then(() => { err = ""; info = "Saved to the workshop."; renderStatus(); FX.sfx.correct?.(); })
+          .catch((e) => { err = e.message; renderStatus(); });
+      }
       if (a === "shot") {
         const v = eng.view; if (!v) return;
         v.draw(); // WebGL clears its buffer after showing, so read it in the same task as the draw.
@@ -785,6 +793,14 @@
     return eng;
   }
 
-  const Engine = { createEngine, mountUI, kits: {}, GUIDE, touching };
+  // Puts a file in the workshop (see the Workshop note). Resolves to its card.
+  async function toWorkshop(body, { kind, ext, name, field = "", note = "" }) {
+    const r = await fetch(`/api/workshop?${new URLSearchParams({ kind, ext, name, field, note })}`, { method: "POST", body });
+    const d = await r.json().catch(() => ({ error: "The server sent something unexpected." }));
+    if (!r.ok || d.error) throw new Error(d.error || "Couldn't save to the workshop.");
+    return d;
+  }
+
+  const Engine = { createEngine, mountUI, kits: {}, GUIDE, touching, toWorkshop };
   window.Engine = Engine;
 })();

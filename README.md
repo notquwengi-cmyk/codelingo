@@ -95,7 +95,7 @@ The simulator is for learning. Always prove out a program on a real machine foll
 
 ## Workshop
 
-The Workshop (from the Engines screen) keeps CNC programs (.nc, .tap, .gcode, .ngc, .txt), STL and OBJ models, engine scenes and CNC machine files on this computer, in `data/workshop`. Add files with an optional note, then open one: programs go into the CNC simulator, models and machines into the CNC Machine tab, and scenes into the engine you picked. There are no accounts and no server: to share, tick files and save them as one `.clws` file, and whoever gets it adds it with Import.
+The Workshop (from the Engines screen) keeps CNC programs (.nc, .tap, .gcode, .ngc, .txt), STL and OBJ models, engine scenes and CNC machine files on this computer, in `data/workshop`. Add files with an optional note, then open one: programs go into the CNC simulator, models and machines into the CNC Machine tab, and scenes into the engine you picked. You can also drop files onto the page, or save a scene or CNC program straight from an engine with "Save to workshop". There are no accounts and no server: to share, tick files and save them as one `.clws` file, and whoever gets it adds it with Import.
 
 ## Discord status
 

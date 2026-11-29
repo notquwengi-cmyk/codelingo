@@ -1209,6 +1209,7 @@
       <p class="t-body">Keep CNC programs, STL and OBJ models, engine scenes and CNC machines here, then open them in an engine. Everything stays on this computer. To share, tick files and save them as one .clws file; whoever gets it adds it with Import.</p>
       <section class="gd-card"><div class="gd-card__body ws-add">
         <p class="t-heading">Add files</p>
+        <p class="t-small">Drop files anywhere on this page, or use the buttons. A program or scene can also be saved here from inside an engine.</p>
         <label class="eng-field">Note (optional)<input type="text" maxlength="400" data-ws-note value="${esc(w.note || "")}" placeholder="What it is, what it's for"></label>
         <label class="eng-field">Scenes open in<select data-ws-field>${fields}</select></label>
         <div class="ws-btns">
@@ -1576,6 +1577,20 @@
     if (!el || el.disabled || el.tagName === "INPUT") return;
     if (el.matches(".gd-btn, .icon-btn, .link-btn, .gd-node") && !SILENT.includes(el.dataset.action)) sfx.tap();
     act(el.dataset.action, el).catch((e) => { A.err = e.message; render(); });
+  });
+  // Files dropped anywhere on the workshop page are added like "Add files".
+  root.addEventListener("dragover", (ev) => {
+    if (A.view !== "workshop" || ![...(ev.dataTransfer?.types || [])].includes("Files")) return;
+    ev.preventDefault(); root.querySelector(".ws-add")?.classList.add("is-drop");
+  });
+  root.addEventListener("dragleave", (ev) => { if (!root.contains(ev.relatedTarget)) root.querySelector(".ws-add")?.classList.remove("is-drop"); });
+  root.addEventListener("drop", (ev) => {
+    if (A.view !== "workshop" || !ev.dataTransfer?.files?.length) return;
+    ev.preventDefault();
+    const f = ev.dataTransfer.files, clws = [...f].filter((x) => /\.clws$/i.test(x.name));
+    if (clws.length) for (const c of clws) wsAct("ws-import", { files: [c] }).catch((e) => { A.err = e.message; render(); });
+    const rest = [...f].filter((x) => !/\.clws$/i.test(x.name));
+    if (rest.length) wsAct("ws-add", { files: rest }).catch((e) => { A.err = e.message; render(); });
   });
   root.addEventListener("change", (ev) => {
     const t = ev.target;

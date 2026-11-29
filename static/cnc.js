@@ -2500,7 +2500,8 @@ M30
         <label class="eng-kfield">Stock<select data-kt="stock"><option value="">Custom</option>${STOCKS[P.machine].map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join("")}</select></label>
         ${P.machine === "mill" ? `<label class="eng-kfield">Fixture<select data-kt="fix"><option value="vise">Vise</option><option value="none">None</option></select></label>
         <label class="eng-kfield">Tool<select data-kt="tool"><option value="">Custom</option>${TOOLS.map(([d, n]) => `<option value="${d}">${esc(n)}</option>`).join("")}</select></label>` : ""}
-        <button type="button" class="eng-kbtn" data-kt="facing">Facing job</button>`);
+        <button type="button" class="eng-kbtn" data-kt="facing">Facing job</button>
+        <button type="button" class="eng-kbtn" data-kt="tows">Save program to workshop</button>`);
       if (!k) return;
       k.querySelector('[data-kt="mach"]').value = P.machine === "lathe" ? "generic-lathe" : "generic-mill";
       const st = STOCKS[P.machine].find(([, , v]) => Object.entries(v).every(([kk2, x]) => Math.abs(P.stock[kk2] - inU(x)) < 1e-6));
@@ -2517,8 +2518,21 @@ M30
           else if (t === "tool" && v) P.stock.tool = inU(+v);
           shownCut = null; result = null; drawCut(null); renderControls(); reset(); renderBar(); save(); sfx("select");
         });
-        k.addEventListener("click", (ev) => { if (ev.target.closest('[data-kt="facing"]')) facingJob(); });
+        k.addEventListener("click", (ev) => {
+          if (ev.target.closest('[data-kt="facing"]')) facingJob();
+          const b = ev.target.closest('[data-kt="tows"]');
+          if (b) saveProgram(b);
+        });
       }
+    }
+    // The program's O-number comment names it in the workshop, if it has one: O1002 (FACING JOB).
+    async function saveProgram(b) {
+      const t = (P.program || "").trim();
+      const say = (m) => { b.textContent = m; setTimeout(() => (b.textContent = "Save program to workshop"), 2200); };
+      if (!t) return say("No program to save");
+      const m = t.match(/^O\d+\s*\(([^)]{1,60})\)/m), name = m ? m[1].trim().toLowerCase().replace(/^./, (c) => c.toUpperCase()) : `${P.machine === "lathe" ? "Lathe" : "Mill"} program`;
+      try { await Engine.toWorkshop(P.program, { kind: "program", ext: "nc", name, field: "cnc" }); say("Saved to the workshop"); sfx("correct"); }
+      catch (e) { say(e.message); sfx("wrong"); }
     }
     // Starting scene: switch to a mill in inches, a 3 × 2 × 1 block in the vise and the facing program.
     function facingJob() {
