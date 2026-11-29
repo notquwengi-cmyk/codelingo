@@ -6,7 +6,7 @@
   14 sounds, each on a visible action: whooshes as arrows, the dimension line and the handle move; clicks as the
   wrench stops, the light goes off, the lever reaches OFF and the padlock lands; a low thud for the 10 kg weight;
   pops on the two answers; a dull key press on the start button that starts nothing.
-- 69 s, 1920 x 1080 at 30 fps; the app ships 1280 x 720 copies in `static/videos/`: WebM (VP9) for every platform and H.264 MP4 as the fallback.
+- 75 s, 1920 x 1080 at 30 fps; the app ships 1280 x 720 copies in `static/videos/`: WebM (VP9) for every platform and H.264 MP4 as the fallback.
 
 ## Measured
 - `hyperframes check`: no errors. Warnings kept on purpose:
@@ -33,3 +33,8 @@
 - O*NET 17-2141.00. OpenStax University Physics Vol. 1, 5.4 (1 N = 1 kg.m/s2, w = mg, g = 9.80 m/s2) and 10.7 (moment).
 - NIST SI prefixes. OSHA 29 CFR 1910.147.
 - "Computed" marks 98 N (10 x 9.80) and 50 x 0.50 = 25.
+
+## Re-cut (2026-11-29)
+- The force scene grew from 22 s to 28 s. Under each symbol a plain line says what it means: m/s2 (how fast speed changes), w = mg (weight = mass x g, g about 9.8), 10^-3 (one thousandth, so 1 mm = 0.001 m) and N.m (how hard a push turns the bolt).
+- Every later scene and sound effect moved 6 s; each sound still peaks one frame after its picture.
+- Checked: `hyperframes check` 0 errors (the same 5 density warnings as before); frames at 19, 25, 31, 37.5 and 41 s show no overlaps.

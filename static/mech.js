@@ -1295,19 +1295,19 @@
     // The Objects tab's starting scene: a loaded beam and a gear pair.
     example: { label: "Load the starting scene (beam and gears)", make: startScene },
     // "Before you start" for new learners: the intro video and six units from scratch.
-    beginner: { key: BEGIN_KEY, video: "mech-intro", length: "1 min 9 s",
+    beginner: { key: BEGIN_KEY, video: "mech-intro", length: "1 min 15 s",
       // The video's words, for "Read it instead". Same text and sources as on screen.
       text: [
         ["p", "Why is a long wrench easier to turn? Mechanical engineers design tools, engines and machines."], ["src", "O*NET 17-2141.00, Mechanical Engineers"],
-        ["p", "To see why, start with the push. A push is a force, measured in newtons. 1 newton = 1 kg × 1 m/s²."], ["src", "OpenStax University Physics Vol. 1, 5.4"],
-        ["p", "100 N is about the weight of 10 kg."], ["src", "Computed: 10 kg × 9.80 m/s² = 98 N, from w = mg (OpenStax 5.4)"],
-        ["p", "The push lands 0.25 m from the bolt. 0.25 m = 250 mm."], ["src", "milli means 10⁻³ (NIST SI prefixes)"],
-        ["p", "100 N × 0.25 m = 25 N·m."], ["src", "Moment = force × distance (OpenStax 10.7, worked from it)"],
+        ["p", "To see why, start with the push. A push is a force, measured in newtons. 1 newton = 1 kg × 1 m/s²."], ["p", "m/s² is metres per second, every second: how fast speed changes."], ["src", "OpenStax University Physics Vol. 1, 5.4"],
+        ["p", "100 N is about the weight of 10 kg."], ["p", "w = mg means weight = mass × g. On Earth, g is about 9.8 m/s²."], ["src", "Computed: 10 kg × 9.80 m/s² = 98 N, from w = mg (OpenStax 5.4)"],
+        ["p", "The push lands 0.25 m from the bolt. 0.25 m = 250 mm."], ["p", "10⁻³ means one thousandth, 0.001. So 1 mm = 0.001 m."], ["src", "milli means 10⁻³ (NIST SI prefixes)"],
+        ["p", "100 N × 0.25 m = 25 N·m."], ["p", "N·m is a newton-metre: how hard a push turns the bolt."], ["src", "Moment = force × distance (OpenStax 10.7, worked from it)"],
         ["p", "With a wrench twice as long, 50 N × 0.50 m = 25 N·m: the same moment. Twice the length, half the push. That is why the long wrench is easier."], ["src", "Computed: 50 × 0.50 = 25"],
         ["p", "Before you touch a machine, lock out its energy. A stop button is not a lock. The six steps: 1 Prepare, 2 Shut down, 3 Isolate, 4 Lock out, 5 Relieve energy, 6 Verify."], ["src", "OSHA 29 CFR 1910.147"],
         ["p", "Measure the force. Check the units. Lock out first. Every beginner lesson builds on these three."],
       ],
-      // Words and symbols the video uses before the lessons explain them.
+      // Words and symbols in the video. The film explains m/s², w = mg, 10⁻³ and N·m on screen; this list repeats them with the rest.
       words: [
         ["newton (N)", "The unit of force. 1 N is about the weight of a 100 g mass, such as a small apple."],
         ["m/s²", "Metres per second, per second: how much the speed goes up each second. It is the unit of acceleration."],

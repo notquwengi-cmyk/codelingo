@@ -5,6 +5,9 @@
 .line{position:absolute;left:140px;top:104px;width:1640px;font:800 72px/1.12 Nunito;color:#2e2a24}
 .line span{display:inline-block}
 .hl{display:inline-block;background:#ffd75a;padding:0 16px;border-radius:14px}
+.mean{position:absolute;left:140px;top:214px;width:1640px;font:700 44px/1.25 Nunito;color:#2e2a24}
+.mean span{display:inline-block}
+.mean b{font-weight:900;color:#c22a3a}
 .src{position:absolute;left:140px;top:986px;width:1640px;font:800 30px/1.2 Nunito;color:#645b4e}
 .src span{display:inline-block}
 text{font-family:Nunito;font-weight:800}
@@ -37,42 +40,53 @@ text{font-family:Nunito;font-weight:800}
 <rect x="990" y="700" width="140" height="110" rx="10" fill="#e6ddca" stroke="#2e2a24" stroke-width="6"/>
 <text x="1060" y="772" font-size="44" fill="#2e2a24" text-anchor="middle">10 kg</text></g></svg>
 <div id="force-l1" class="clip line" data-hold data-start="0.4" data-duration="4.2"><span>A push is a force, measured in newtons</span></div>
-<div id="force-l2" class="clip line" data-hold data-start="4.8" data-duration="3.8"><span>1 newton = 1 kg &#215; 1 m/s&#178;</span></div>
-<div id="force-s2" class="clip src" data-hold data-start="4.8" data-duration="3.8"><span>OpenStax University Physics Vol. 1, 5.4</span></div>
-<div id="force-l3" class="clip line" data-hold data-start="8.8" data-duration="4.4"><span>100 N is about the weight of 10 kg</span></div>
-<div id="force-s3" class="clip src" data-hold data-start="8.8" data-duration="4.4"><span>Computed: 10 kg &#215; 9.80 m/s&#178; = 98 N, from w = mg (OpenStax 5.4)</span></div>
-<div id="force-l4" class="clip line" data-hold data-start="13.4" data-duration="4.0"><span>The push lands 0.25 m from the bolt</span></div>
-<div id="force-s4" class="clip src" data-hold data-start="13.4" data-duration="4.0"><span>milli means 10&#8315;&#179;, so 0.25 m = 250 mm (NIST SI prefixes)</span></div>
-<div id="force-eq" class="clip line" data-hold data-start="17.6" data-duration="4.4"><span>100 N &#215; 0.25 m = <b id="force-ans" class="hl">25 N&#183;m</b></span></div>
-<div id="force-s5" class="clip src" data-hold data-start="17.6" data-duration="4.4"><span>Moment = force &#215; distance (OpenStax 10.7, worked from it)</span></div>
+<div id="force-l2" class="clip line" data-hold data-start="4.8" data-duration="5.4"><span>1 newton = 1 kg &#215; 1 m/s&#178;</span></div>
+<div id="force-m2" class="clip mean" data-hold data-start="5.3" data-duration="4.9"><span><b>m/s&#178;</b> is metres per second, every second: how fast speed changes</span></div>
+<div id="force-s2" class="clip src" data-hold data-start="4.8" data-duration="5.4"><span>OpenStax University Physics Vol. 1, 5.4</span></div>
+<div id="force-l3" class="clip line" data-hold data-start="10.4" data-duration="6.0"><span>100 N is about the weight of 10 kg</span></div>
+<div id="force-m3" class="clip mean" data-hold data-start="10.9" data-duration="5.5"><span><b>w = mg</b> means weight = mass &#215; g. On Earth, g is about 9.8 m/s&#178;</span></div>
+<div id="force-s3" class="clip src" data-hold data-start="10.4" data-duration="6.0"><span>Computed: 10 kg &#215; 9.80 m/s&#178; = 98 N, from w = mg (OpenStax 5.4)</span></div>
+<div id="force-l4" class="clip line" data-hold data-start="16.6" data-duration="5.6"><span>The push lands 0.25 m from the bolt</span></div>
+<div id="force-m4" class="clip mean" data-hold data-start="17.1" data-duration="5.1"><span><b>10&#8315;&#179;</b> means one thousandth, 0.001. So 1 mm = 0.001 m</span></div>
+<div id="force-s4" class="clip src" data-hold data-start="16.6" data-duration="5.6"><span>milli means 10&#8315;&#179;, so 0.25 m = 250 mm (NIST SI prefixes)</span></div>
+<div id="force-eq" class="clip line" data-hold data-start="22.4" data-duration="5.6"><span>100 N &#215; 0.25 m = <b id="force-ans" class="hl">25 N&#183;m</b></span></div>
+<div id="force-m5" class="clip mean" data-hold data-start="23.4" data-duration="4.6"><span><b>N&#183;m</b> is a newton-metre: how hard a push turns the bolt</span></div>
+<div id="force-s5" class="clip src" data-hold data-start="22.4" data-duration="5.6"><span>Moment = force &#215; distance (OpenStax 10.7, worked from it)</span></div>
 </div>
 <script>
 const tl = gsap.timeline({ paused: true });
 tl.fromTo("#force-l1 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},0.4);
 tl.to("#force-l1 span",{opacity:0,duration:0.2,ease:"power1.in"},4.36);
 tl.fromTo("#force-l2 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},4.8);
-tl.to("#force-l2 span",{opacity:0,duration:0.2,ease:"power1.in"},8.36);
+tl.to("#force-l2 span",{opacity:0,duration:0.2,ease:"power1.in"},9.96);
 tl.fromTo("#force-s2 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},4.8);
-tl.to("#force-s2 span",{opacity:0,duration:0.2,ease:"power1.in"},8.36);
-tl.fromTo("#force-l3 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},8.8);
-tl.to("#force-l3 span",{opacity:0,duration:0.2,ease:"power1.in"},12.96);
-tl.fromTo("#force-s3 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},8.8);
-tl.to("#force-s3 span",{opacity:0,duration:0.2,ease:"power1.in"},12.96);
-tl.fromTo("#force-l4 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},13.4);
-tl.to("#force-l4 span",{opacity:0,duration:0.2,ease:"power1.in"},17.16);
-tl.fromTo("#force-s4 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},13.4);
-tl.to("#force-s4 span",{opacity:0,duration:0.2,ease:"power1.in"},17.16);
-tl.fromTo("#force-eq span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.6,ease:"power3.out"},17.6);
-tl.fromTo("#force-ans",{scale:0.94},{scale:1,duration:0.4,ease:"back.out(1.4)"},18.3);
-tl.fromTo("#force-s5 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},17.6);
+tl.fromTo("#force-m2 span",{opacity:0,y:12},{opacity:1,y:0,duration:0.4,ease:"power3.out"},5.3);
+tl.to("#force-m2 span",{opacity:0,duration:0.2,ease:"power1.in"},9.96);
+tl.to("#force-s2 span",{opacity:0,duration:0.2,ease:"power1.in"},9.96);
+tl.fromTo("#force-l3 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},10.4);
+tl.to("#force-l3 span",{opacity:0,duration:0.2,ease:"power1.in"},16.16);
+tl.fromTo("#force-s3 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},10.4);
+tl.fromTo("#force-m3 span",{opacity:0,y:12},{opacity:1,y:0,duration:0.4,ease:"power3.out"},10.9);
+tl.to("#force-m3 span",{opacity:0,duration:0.2,ease:"power1.in"},16.16);
+tl.to("#force-s3 span",{opacity:0,duration:0.2,ease:"power1.in"},16.16);
+tl.fromTo("#force-l4 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},16.6);
+tl.to("#force-l4 span",{opacity:0,duration:0.2,ease:"power1.in"},21.96);
+tl.fromTo("#force-s4 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},16.6);
+tl.fromTo("#force-m4 span",{opacity:0,y:12},{opacity:1,y:0,duration:0.4,ease:"power3.out"},17.1);
+tl.to("#force-m4 span",{opacity:0,duration:0.2,ease:"power1.in"},21.96);
+tl.to("#force-s4 span",{opacity:0,duration:0.2,ease:"power1.in"},21.96);
+tl.fromTo("#force-eq span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.6,ease:"power3.out"},22.4);
+tl.fromTo("#force-ans",{scale:0.94},{scale:1,duration:0.4,ease:"back.out(1.4)"},23.1);
+tl.fromTo("#force-s5 span",{clipPath:"inset(-20% 100% -20% 0%)"},{clipPath:"inset(-20% 0% -20% 0%)",duration:0.5,ease:"power3.out"},22.4);
+tl.fromTo("#force-m5 span",{opacity:0,y:12},{opacity:1,y:0,duration:0.4,ease:"power3.out"},23.4);
 tl.fromTo("#force-shaft",{attr:{"stroke-dashoffset":1}},{attr:{"stroke-dashoffset":0},duration:0.5,ease:"power2.out"},0.2);
 tl.fromTo("#force-head",{opacity:0},{opacity:1,duration:0.1},0.65);
 tl.fromTo("#force-flab",{opacity:0,x:-20},{opacity:1,x:0,duration:0.3,ease:"power3.out"},0.8);
-tl.fromTo("#force-wt",{opacity:0,y:-140},{opacity:1,y:0,duration:0.6,ease:"back.out(1.6)"},9.1);
-tl.to("#force-wt",{opacity:0,duration:0.25},13.0);
-tl.fromTo("#force-dim",{opacity:0},{opacity:1,duration:0.3},13.5);
-tl.fromTo("#force-dline",{attr:{x2:520}},{attr:{x2:1080},duration:0.6,ease:"power3.out"},13.5);
-tl.fromTo("#force-dlab",{opacity:0},{opacity:1,duration:0.2},14.0);
+tl.fromTo("#force-wt",{opacity:0,y:-140},{opacity:1,y:0,duration:0.6,ease:"back.out(1.6)"},10.7);
+tl.to("#force-wt",{opacity:0,duration:0.25},16.2);
+tl.fromTo("#force-dim",{opacity:0},{opacity:1,duration:0.3},16.7);
+tl.fromTo("#force-dline",{attr:{x2:520}},{attr:{x2:1080},duration:0.6,ease:"power3.out"},16.7);
+tl.fromTo("#force-dlab",{opacity:0},{opacity:1,duration:0.2},17.2);
 window.__timelines["force"] = tl;
 </script>
 </template>
