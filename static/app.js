@@ -344,7 +344,7 @@
   ];
   // A lesson is 10 XP and takes about five minutes, so the goal is stated in minutes.
   const GOALS = [10, 20, 30, 50];
-  const WORDS = ["zero", "one", "two", "three", "four", "five"];
+  const WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
   const lessonsFor = (xp) => { const n = Math.max(1, Math.round(xp / 10)); return n === 1 ? "one lesson" : `${WORDS[n] || n} lessons`; };
   const langName = () => A.course?.lang?.name || A.langs.find((l) => l.id === A.ob.lang)?.name || "your language";
   const FIELD_LEVELS = [
@@ -424,7 +424,8 @@
     const tiles = A.langs.map((l) =>
       tile(l.short, l.name, { selected: A.ob.lang === l.id, action: "ob-lang", data: `data-id="${esc(l.id)}"`, sub: l.builtin ? "" : "Generated course" })).join("");
     return `
-      <h1 class="t-title">${switching ? "Switch to a new language" : "What do you want to learn?"}</h1>
+      <h1 class="t-title">${switching ? "Switch to a new language" : "Which programming language?"}</h1>
+      ${switching ? "" : `<p class="t-body">Every course has a coding side. Pick a language to learn it in. Not sure? Start with Python. You can switch any time, and the field you pick next gets its own lessons either way.</p>`}
       <div class="grid">${tiles}</div>
       ${card("Any other language", `
         <p class="t-small">Type any language, from COBOL to Zig. Codelingo writes a full course for it.</p>
@@ -449,13 +450,15 @@
   function rolePicker() {
     const c = catById(A.ob.field);
     const tiles = roleList(c).map((r, i) => {
-      const n = kitUnits(c.id, r.name);
-      return tile(String(i + 1), r.name, { action: "ob-role", data: `data-i="${i}"`, selected: A.ob.role === r.name, sub: r.desc || (n ? `${n} lessons ready` : "") });
+      const n = kitUnits(c.id, r.name), about = kitOf(c.id)?.about?.(r.name) || r.desc || "";
+      const sub = [about, n ? `${n} lessons ready` : ""].filter(Boolean).join(" · ");
+      return tile(String(i + 1), r.name, { action: "ob-role", data: `data-i="${i}"`, selected: A.ob.role === r.name, sub });
     }).join("");
+    const general = kitOf(c.id)?.general;
     return `
       <p class="t-small">${esc(c.name)}</p>
       <h1 class="t-title">Which role do you want to learn?</h1>
-      <p class="t-body">You can change it any time from the lessons screen.</p>
+      <p class="t-body">A role is the job you're aiming for. Each one gets its own lessons. ${general ? `Not sure? Pick ${esc(general)}: it covers the field as a whole, and the others are its specialities. ` : ""}You can change it any time from the lessons screen.</p>
       <div class="eng-roles">${tiles}</div>`;
   }
 
@@ -473,7 +476,7 @@
 <span class="tok-out">hello</span>
 <span class="caret"></span></pre>
         <h1 class="t-display">Codelingo</h1>
-        <p class="t-body" style="max-width:340px">Five minutes of real code a day, in any language you can name, plus the work of the role you're after.</p>
+        <p class="t-body" style="max-width:340px">Five minutes a day of real code, in any language you can name, plus the work of the job you're after, from CNC machining to mechanical engineering.</p>
       </div>
       <div class="footer gd-stack" style="gap:var(--space-3)">
         ${btn("Get started", "ob-next", { lg: true, primary: true })}
@@ -486,7 +489,7 @@
         <div class="options">${FIELD_LEVELS.map(([id, t, s], i) => tile(i + 1, t, { selected: A.ob.field_level === id, action: "ob-set", data: `data-k="field_level" data-v="${id}"`, sub: s })).join("")}</div>`,
       cont(A.ob.field_level)) },
     { view: () => obFrame(`
-        <h1 class="t-title">Why are you learning to code?</h1>
+        <h1 class="t-title">${A.ob.field ? "Why are you learning this?" : "Why are you learning to code?"}</h1>
         <div class="options">${MOTIVES.map(([id, t], i) => tile(i + 1, t, { selected: A.ob.motivation === id, action: "ob-set", data: `data-k="motivation" data-v="${id}"` })).join("")}</div>`,
       cont(A.ob.motivation)) },
     { view: () => obFrame(`
@@ -499,6 +502,7 @@
       cont(A.ob.experience)) },
     { view: () => obFrame(`
         <h1 class="t-title">How long each day?</h1>
+        <p class="t-body">XP are points. A finished lesson gives you 10, so the goal below is a number of lessons a day.</p>
         <div class="options">${GOALS.map((xp, i) => tile(i + 1, `${xp / 2} minutes`, { selected: A.ob.goal === xp, action: "ob-set", data: `data-k="goal" data-v="${xp}"`, sub: `${xp} XP, ${lessonsFor(xp)}` })).join("")}</div>`,
       cont(A.ob.goal, "Set my goal")) },
     { view: () => {
@@ -509,17 +513,21 @@
       const has = (k) => !!u?.exercises.some((e) => e.kind === k);
       const typed = has("type") && has("write") ? " One asks you to type what the code prints, and the last one has you write a line of code yourself." : "";
       const first = A.ob.experience === "new"
-        ? `<p class="t-body">You start with <strong>Start here</strong>: what code is, how quotes and comments work, and how lessons work. It takes about three minutes and costs no hearts.</p>`
+        ? `<p class="t-body">You start with <strong>Start here</strong>: what code is, how quotes and comments work, and how lessons work. It takes about three minutes and costs no hearts. (Hearts are your lives: a wrong answer in a normal lesson costs one, and they refill every day.)</p>`
           + (u ? `<p class="t-body">Then <strong>${esc(u.title)}</strong>: ${ex} worked example${ex === 1 ? "" : "s"} in ${esc(langName())}, then ${qs} question${qs === 1 ? "" : "s"} on ${ex === 1 ? "it" : "them"}.${typed}</p>` : "")
         : `<p class="t-body">First, a placement check: one question per unit, and it stops at your first miss. You start wherever that is.</p>`;
-      const n = kitUnits(A.ob.field, A.ob.role);
+      const n = kitUnits(A.ob.field, A.ob.role), beg = kitOf(A.ob.field)?.beginner;
+      const basics = beg && A.ob.field_level === "none"
+        ? `<p class="t-body">New to ${esc(midSentence(catById(A.ob.field).name))}? Start with <strong>Before you start</strong> on your lessons screen: a ${esc(beg.length)} video and ${WORDS[beg.titles.length] || beg.titles.length} short lessons that explain the basics from scratch, including how to read a formula and what the units mean.</p>`
+        : "";
       const track = A.ob.field
-        ? `<p class="t-body">Your role track is <strong>${esc(A.ob.role)}</strong>. It sits on your lessons screen with ${TRACK.length} units. ${n ? `They open one after another, and the ${esc(kitOf(A.ob.field).name)} next to them has ${esc(kitOf(A.ob.field).tool)}.` : "Its lessons aren't written yet, so the units stay locked until they are."}</p>`
+        ? `<p class="t-body">Your role track is <strong>${esc(A.ob.role)}</strong>. It sits on your lessons screen with ${TRACK.length} units. ${n ? `They open one after another, and the ${esc(kitOf(A.ob.field).name)}, a hands-on workspace, has ${esc(kitOf(A.ob.field).tool)}.` : "Its lessons aren't written yet, so the units stay locked until they are."}</p>`
         : "";
       return obFrame(`
         <h1 class="t-title">Here's the plan</h1>
         <div class="plan">
           ${first}
+          ${basics}
           ${track}
           <p class="t-body">Miss a question and it comes back before the lesson ends. Get it right and it comes back tomorrow, then in three days, then further apart each time you remember it.</p>
           <p class="t-small">${A.ob.goal} XP a day is ${lessonsFor(A.ob.goal)}.</p>
@@ -605,19 +613,20 @@
       <div class="goal-row"><div class="spacer"><p class="t-small">Before you start</p><p class="t-heading">The basics</p></div>
         <button class="link-btn" data-action="begin-toggle">Hide</button></div>
       <p class="t-small">${intro}</p>
-      ${videoBlock(beg.video, beg.length, beg.text, "Each number on screen names its source.")}
+      ${videoBlock(beg.video, beg.length, beg.text, "Each number on screen names its source.", beg.words)}
       <ol class="track-units">${units}</ol>
     </div></section>`;
   }
 
   // An intro video. WebM (VP9) comes first and MP4 (H.264) second, so each platform's webview
   // plays whichever it supports. "Read it instead" holds the same words and sources as text.
-  function videoBlock(base, length, text, note) {
+  function videoBlock(base, length, text, note, words) {
     const steps = (text || []).map(([k, t]) => k === "code" ? `<pre class="begin-code">${esc(t)}</pre>`
       : k === "src" ? `<p class="t-small begin-src">${esc(t)}</p>` : `<p class="t-body">${esc(t)}</p>`).join("");
     return `<video class="begin-video" poster="/videos/${base}.jpg" controls preload="metadata" playsinline aria-label="Intro video, ${esc(length)}, sound effects, no voice">
         <source src="/videos/${base}.webm" type="video/webm"><source src="/videos/${base}.mp4" type="video/mp4"></video>
       <p class="t-small">Sound effects only, no voice: every word is on screen. ${esc(note)}</p>
+      ${words?.length ? `<details class="begin-text"><summary class="link-btn">Words and symbols in the video</summary><dl class="begin-words">${words.map(([w, d]) => `<dt>${esc(w)}</dt><dd class="t-small">${esc(d)}</dd>`).join("")}</dl></details>` : ""}
       ${steps ? `<details class="begin-text"><summary class="link-btn">Read it instead</summary>${steps}</details>` : ""}`;
   }
 

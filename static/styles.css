@@ -462,6 +462,10 @@ button.track-unit:disabled { cursor: default; background: none; }
 .begin-text { margin: var(--space-2) 0; }
 .begin-text summary { cursor: pointer; display: inline-block; margin-bottom: var(--space-2); }
 .begin-text .t-body { margin: var(--space-2) 0 var(--space-1); }
+.begin-words { margin: 0 0 var(--space-2); display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--space-1) var(--space-3); }
+.begin-words dt { font-weight: 700; white-space: nowrap; }
+.begin-words dd { margin: 0; }
+@media (max-width: 520px) { .begin-words { grid-template-columns: minmax(0, 1fr); } .begin-words dd { margin-bottom: var(--space-2); } }
 .begin-src { color: var(--ink-muted); }
 .unit .begin .t-small, .unit .begin .t-body, .unit .begin .t-heading { color: var(--ink); opacity: 1; }
 .unit .begin .t-small { color: var(--ink-muted); }

@@ -557,8 +557,8 @@
   const rel = (a, p = 0.005) => +Math.max(Math.abs(a) * p, 1e-4).toPrecision(2);
   const W = "Worked from the formula.";
   const GEN = {
-    tomm() { const m = pick([0.05, 0.12, 0.25, 0.4, 0.75, 1.2, 2.5]), a = m * 1000; return { q: `How many millimetres is ${m} m?`, ans: +a.toFixed(3), tol: 0.01, why: `milli = 10⁻³, so 1 m = 1000 mm and ${m} m = ${fx(a)} mm.` }; },
-    tonewton() { const k = pick([0.5, 1.5, 2, 3, 4.5, 12]), a = k * 1000; return { q: `How many newtons is ${k} kN?`, ans: +a.toFixed(3), tol: 0.01, why: `kilo = 10³, so ${k} kN = ${fx(a)} N.` }; },
+    tomm() { const m = pick([0.05, 0.12, 0.25, 0.4, 0.75, 1.2, 2.5]), a = m * 1000; return { q: `How many millimetres is ${m} m?`, ans: +a.toFixed(3), tol: 0.01, why: `There are 1000 mm in 1 m, so ${m} × 1000 = ${fx(a)} mm.` }; },
+    tonewton() { const k = pick([0.5, 1.5, 2, 3, 4.5, 12]), a = k * 1000; return { q: `How many newtons is ${k} kN?`, ans: +a.toFixed(3), tol: 0.01, why: `Kilo is 1000, so ${k} kN = ${k} × 1000 = ${fx(a)} N.` }; },
     weight() { const m = pick([2.0, 5.0, 8.0, 12, 20, 25]), a = m * 9.8; return { q: `What does a ${m} kg toolbox weigh, in newtons? (g = 9.80 m/s²)`, ans: +a.toFixed(2), tol: 0.05, why: `w = m × g = ${m} × 9.80 = ${fx(a, 2)} N.` }; },
     fma() { const m = pick([10, 20, 40, 60, 150]), ac = pick([0.5, 1.5, 2, 3]), a = m * ac; return { q: `A net force accelerates a ${m} kg cart at ${ac} m/s². What is the force, in N?`, ans: +a.toFixed(2), tol: 0.01, why: `F = m × a = ${m} × ${ac} = ${fx(a, 2)} N.` }; },
     wrenchf() { const d = pick([0.2, 0.25, 0.3, 0.4, 0.5]), f = pick([40, 60, 80, 100, 120]), t = +(f * d).toFixed(2); return { q: `A bolt needs ${t} N·m. Your wrench is ${d} m long. How much force at right angles, in N?`, ans: f, tol: 0.01, why: `Force = moment / distance = ${t} / ${d} = ${f} N.` }; },
@@ -688,17 +688,17 @@
       return { q: `λ = ${l} failures per hour. Reliability at ${t} h?`, ans: +a.toFixed(3), tol: 0.002, why: `e^(−${fx(l * t, 2)}) = ${fx(a)}.` }; },
     avail() { const b = pick([40, 50, 90, 100, 200]), r = pick([2, 5, 10, 20]), a = b / (b + r);
       return { q: `MTBF ${b} h, MTTR ${r} h. Inherent availability?`, ans: +a.toFixed(3), tol: 0.002, why: `${b} / ${b + r} = ${fx(a)}.` }; },
-    tometre() { const mm = pick([45, 120, 250, 380, 1250, 2400]), a = mm / 1000; return { q: `A drawing says ${mm} mm. How many metres is that?`, ans: a, tol: 0.001, why: `${mm} × 10⁻³ = ${fx(a)} m.` }; },
+    tometre() { const mm = pick([45, 120, 250, 380, 1250, 2400]), a = mm / 1000; return { q: `A drawing says ${mm} mm. How many metres is that?`, ans: a, tol: 0.001, why: `Divide by 1000: ${mm} / 1000 = ${fx(a)} m.` }; },
     mass() { const m = pick([5, 10, 15, 30, 50]), w = +(m * 9.8).toFixed(1); return { q: `A crate weighs ${w} N. What is its mass, in kg? (g = 9.80 m/s²)`, ans: m, tol: 0.05, why: `m = w / g = ${w} / 9.80 = ${m} kg.` }; },
     wrenchmm() { const f = pick([40, 60, 80, 120, 150]), mm = pick([150, 200, 250, 300, 400]), a = f * mm / 1000;
       return { q: `You push ${f} N at right angles, ${mm} mm from the bolt. Torque in N·m?`, ans: +a.toFixed(3), tol: 0.01, why: `${mm} mm = ${fx(mm / 1000)} m first. ${f} × ${fx(mm / 1000)} = ${fx(a, 2)} N·m. ${f} × ${mm} would be a thousand times too big.` }; },
     angle() { const f = pick([60, 80, 100, 120, 200]), d = pick([0.2, 0.25, 0.3, 0.4]), at = pick([30, 90]), a = f * d * (at === 30 ? 0.5 : 1);
-      return { q: `You push ${f} N on a wrench ${d} m from the bolt, at ${at}° to the handle. Torque in N·m?`, ans: +a.toFixed(3), tol: 0.01,
+      return { q: `You push ${f} N on a wrench ${d} m from the bolt, at ${at}° to the handle. Torque in N·m? (sin ${at}° = ${at === 30 ? "0.5" : "1"})`, ans: +a.toFixed(3), tol: 0.01,
         why: at === 30 ? `Only the part at right angles counts: ${f} × sin 30° = ${f / 2} N. ${f / 2} × ${d} = ${fx(a, 2)} N·m.` : `At 90° all of it counts: ${f} × ${d} = ${fx(a, 2)} N·m.` }; },
-    seesaw() { const w1 = pick([200, 250, 300, 400]), d1 = pick([1, 1.5, 2]), w2 = pick([300, 450, 500, 600].filter((w) => w !== w1)), a = w1 * d1 / w2;
-      return { q: `A ${w1} N child sits ${d1} m from a seesaw's pivot. How far from the pivot, on the other side, must a ${w2} N adult sit to balance it, in m?`, ans: +a.toFixed(3), tol: 0.01, why: `The moments cancel: ${w2} × d = ${w1} × ${d1}, so d = ${fx(a, 2)} m.` }; },
+    seesaw() { const w1 = pick([200, 250, 300]), d1 = pick([1, 1.5, 2]), w2 = pick([500, 600, 750, 800]), a = w1 * d1 / w2;
+      return { q: `A ${w1} N child sits ${d1} m from a seesaw's pivot. How far from the pivot, on the other side, must a ${w2} N adult sit to balance it, in m?`, ans: +a.toFixed(3), tol: 0.01, why: `The turning effects cancel: ${w2} × d = ${w1} × ${d1} = ${fx(w1 * d1, 1)}, so d = ${fx(w1 * d1, 1)} / ${w2} = ${fx(a, 2)} m.` }; },
     rodstress() { const d = pick([8, 10, 12, 16, 20]), F = pick([2, 5, 10, 20]), A = PI * d * d / 4, a = F * 1000 / A;
-      return { q: `A round rod ${d} mm across carries ${F} kN. Stress in MPa?`, ans: +a.toFixed(1), tol: Math.max(0.3, rel(a)), why: `A = π × ${d}² / 4 = ${fx(A, 1)} mm². ${F * 1000} / ${fx(A, 1)} = ${fx(a, 1)} MPa.` }; },
+      return { q: `A round rod ${d} mm across carries ${F} kN. Stress in MPa?`, ans: +a.toFixed(1), tol: Math.max(0.3, rel(a)), why: `r = ${d / 2} mm, so A = π × ${d / 2} × ${d / 2} = ${fx(A, 1)} mm². ${F} kN = ${F * 1000} N. ${F * 1000} / ${fx(A, 1)} = ${fx(a, 1)} MPa.` }; },
   };
   const fresh = (q) => {
     if (!q.g || !GEN[q.g]) return q;
@@ -832,34 +832,37 @@
   const ONET_T = `${SRC.onet} 17-2141.00, Tasks`;
   const BEGIN = [
     { title: "What mechanical engineers do", sub: "The job, in O*NET's words", facts: [
-      ["Mechanical engineers plan and design tools, engines, machines and other mechanical equipment. They also oversee how it is installed, run, maintained and repaired, including central heating, gas, water and steam systems.", `${SRC.onet} 17-2141.00`],
-      ["Much of the work happens before anything is built: reading drawings, writing the performance requirements a product must meet, and testing models of different designs.", ONET_T],
-      ["When a machine keeps failing, they investigate the failure, find the faulty operation and recommend a design change that removes it. They also design the procedures for testing products.", ONET_T],
-      ["Every role in this course builds on the same ideas: units, forces, turning effects, stress and safety. These six units teach them from scratch. The role track comes after.", SRC.rep],
+      ["O*NET is a free US government database that describes what people do in each job. These lessons quote it, so you see the job as it is written down, not as someone imagines it.", `${SRC.onet} (US Department of Labor)`],
+      ["Mechanical engineers plan and design tools, engines, machines and other mechanical equipment. They also oversee how it is installed, run, looked after and repaired.", `${SRC.onet} 17-2141.00`],
+      ["Much of the work happens before anything is built: reading drawings, writing down what a product must be able to do, and testing models of different designs.", ONET_T],
+      ["When a machine keeps failing, they investigate the failure, find the faulty part of the design and recommend a change that removes it. They also design the procedures for testing products.", ONET_T],
+      ["Every role in this course builds on the same ideas: units, forces, turning effects, stress and safety. These six lessons teach them from scratch. The role track comes after.", SRC.rep],
     ], qs: [
-      { k: "mc", q: "A conveyor gearbox fails every few weeks. What does O*NET say a mechanical engineer does about it?", a: ["Investigates the failure and recommends a design change", "Fits the same part again and moves on", "Waits for a few more failures first", "Asks the supplier for a discount"], why: "O*NET lists investigating equipment failures and recommending design changes that remove the malfunction." },
+      { k: "mc", q: "A conveyor gearbox fails every few weeks. What does O*NET say a mechanical engineer does about it?", a: ["Investigates the failure and recommends a design change", "Fits the same part again and moves on", "Waits for a few more failures first", "Asks the supplier for a discount"], why: "O*NET lists investigating equipment failures and recommending design changes that remove the fault." },
       { k: "mc", q: "Before a new pump is designed, someone writes down how much it must move and how long it must last. What is that list called in O*NET's tasks?", a: ["Performance requirements", "A service schedule", "A cost bid", "A blueprint"], why: "O*NET: \"Write performance requirements for product development or engineering projects.\"" },
       { k: "mc", q: "Which of these is on O*NET's task list for mechanical engineers?", a: ["Designing procedures for testing products", "Designing circuit boards for phones", "Surveying land for new roads", "Writing payroll software"], why: "O*NET lists designing test equipment and developing procedures for testing products." },
-      { k: "mc", q: "What is the first task on O*NET's list for mechanical engineers?", a: ["Reading and interpreting blueprints, drawings and schematics", "Soliciting new business", "Supervising production workers", "Estimating project costs"], why: "Reading drawings comes first. The others are on the list too, further down." },
+      { k: "mc", q: "Where does much of a mechanical engineer's work on a new product happen?", a: ["Before it is built: drawings, requirements and testing models", "Only after it has been sold", "Mostly running machines on the factory floor", "In the accounts office"], why: "O*NET's tasks start with reading drawings, writing requirements and testing models of designs." },
     ] },
-    { title: "Numbers and units", sub: "Prefixes, millimetres and pascals", facts: [
-      ["A measurement is a number with a unit. Engineers use SI units: force in newtons (N), length in metres (m), mass in kilograms (kg) and pressure in pascals (Pa).", `${SRC.os1} 12.3`],
-      ["Prefixes scale a unit by powers of ten: giga (G) 10⁹, mega (M) 10⁶, kilo (k) 10³, centi (c) 10⁻², milli (m) 10⁻³, micro (μ) 10⁻⁶. Case matters: m is milli, M is mega.", `${SRC.nist} SI prefixes`],
-      ["Worked example: a drawing says 1250 mm. Milli is 10⁻³, so 1250 mm = 1250 × 10⁻³ m = 1.25 m. Going the other way, 3 kN = 3 × 10³ N = 3000 N.", "Worked from the NIST prefixes"],
-      ["Before you put numbers into a formula, turn them into base units: N, m, kg. Drawings are in millimetres, so this is the step people forget.", "Worked from the NIST prefixes"],
-      ["Pressure is force on an area. 1 Pa is 1 N on 1 m². 1 MPa is 1 N/mm², which suits drawings in millimetres.", `${SRC.os1} 12.3`],
+    { title: "Numbers, units and formulas", sub: "Powers of ten, prefixes and how to read a formula", facts: [
+      ["A measurement is a number with a unit: 3 m, 20 kg. Without the unit, 3 means nothing. Engineers use SI, the metric system: length in metres (m), mass in kilograms (kg) and force in newtons (N).", `${SRC.os1} 12.3`],
+      ["Powers of ten are a short way to write big and small numbers. 10³ means 10 × 10 × 10 = 1000, and 10⁶ is a million. A minus sign means divide instead: 10⁻³ = 1 / 1000 = 0.001.", `Worked from the ${SRC.nist} SI prefixes`],
+      ["A prefix in front of a unit multiplies it. Kilo (k) is 1000, so 1 kN = 1000 N. Milli (m) is one thousandth, so 1 mm = 0.001 m and 1000 mm make 1 m. Mega (M) is a million. You'll also see giga (G) 10⁹, centi (c) 10⁻² and micro (μ) 10⁻⁶. Case matters: m is milli, M is mega.", `${SRC.nist} SI prefixes`],
+      ["Worked example: a drawing says 1250 mm. There are 1000 mm in a metre, so divide by 1000: 1250 / 1000 = 1.25 m. The other way, 3 kN = 3 × 1000 = 3000 N.", `Worked from the ${SRC.nist} prefixes`],
+      ["A formula is a rule written with letters. Each letter stands for an amount, and two letters written side by side are multiplied: mg means m × g. F = m × a reads \"force equals mass times acceleration\". To use it, put a number in place of each letter, then work it out.", ""],
+      ["Before you put numbers into a formula, change them to base units: lengths to metres, forces to newtons, masses to kilograms. Drawings are in millimetres, so this is the step people forget.", `Worked from the ${SRC.nist} prefixes`],
     ], qs: [
-      { k: "num", g: "tomm", q: "How many millimetres is 0.25 m?", ans: 250, tol: 0.01, unit: "mm", why: "milli = 10⁻³, so 1 m = 1000 mm and 0.25 m = 250 mm." },
-      { k: "num", g: "tometre", q: "A drawing says 1250 mm. How many metres is that?", ans: 1.25, tol: 0.001, unit: "m", why: "1250 × 10⁻³ = 1.25 m." },
-      { k: "num", g: "tonewton", q: "How many newtons is 3 kN?", ans: 3000, tol: 0.01, unit: "N", why: "kilo = 10³, so 3 kN = 3000 N." },
-      { k: "mc", q: "What does the M in MPa stand for?", a: ["Mega, 10⁶", "Milli, 10⁻³", "Micro, 10⁻⁶", "Metre"], why: "Upper-case M is mega. Lower-case m is milli." },
-      { k: "mc", q: "Which is bigger: 5 mN or 5 MN?", a: ["5 MN, a billion times bigger", "5 mN", "They are the same", "5 MN, a thousand times bigger"], why: "mN is 10⁻³ N and MN is 10⁶ N. 10⁶ / 10⁻³ = 10⁹, a billion." },
-      { k: "mc", q: "1 MPa is the same as…", a: ["1 N/mm²", "1 N/m²", "1 kN/m²", "1 N/cm²"], why: "1 MPa = 10⁶ N/m², and 1 m² = 10⁶ mm², so it is 1 N/mm²." },
+      { k: "mc", q: "What does 10⁻³ mean?", a: ["One thousandth, 0.001", "Minus a thousand", "10 × 3 = 30", "A million"], why: "The minus sign means divide: 10⁻³ = 1 / 1000 = 0.001." },
+      { k: "num", g: "tomm", q: "How many millimetres is 0.25 m?", ans: 250, tol: 0.01, unit: "mm", why: "There are 1000 mm in 1 m, so 0.25 × 1000 = 250 mm." },
+      { k: "num", g: "tometre", q: "A drawing says 1250 mm. How many metres is that?", ans: 1.25, tol: 0.001, unit: "m", why: "Divide by 1000: 1250 / 1000 = 1.25 m." },
+      { k: "num", g: "tonewton", q: "How many newtons is 3 kN?", ans: 3000, tol: 0.01, unit: "N", why: "Kilo is 1000, so 3 kN = 3 × 1000 = 3000 N." },
+      { k: "mc", q: "In the formula w = mg, what do you do with m and g?", a: ["Multiply them", "Add them", "Write them next to each other as one number", "Take g away from m"], why: "Two letters side by side are multiplied: mg means m × g." },
+      { k: "mc", q: "Which is bigger: 5 mN or 5 MN?", a: ["5 MN, a billion times bigger", "5 mN", "They are the same", "5 MN, a thousand times bigger"], why: "mN is a thousandth of a newton and MN is a million newtons. A million divided by a thousandth is a billion (10⁹)." },
     ] },
     { title: "Force, mass and weight", sub: "Newtons, F = ma and w = mg", facts: [
-      ["A force is a push or a pull. A net force makes a mass accelerate: F = m × a. The acceleration points the same way as the net force.", `${SRC.os1} 5.3`],
-      ["One newton is the force that gives 1 kg an acceleration of 1 m/s²: 1 N = 1 kg·m/s².", `${SRC.os1} 5.4`],
-      ["Mass (kg) is how much stuff there is. Weight (N) is the force of gravity on it: w = m × g. The standard value of g is 9.80665 m/s²; examples round it to 9.80.", `${SRC.os1} 5.4; ${SRC.nist}`],
+      ["A force is a push or a pull, measured in newtons (N). Acceleration is how fast speed changes. 2 m/s² (metres per second, per second) means the speed goes up by 2 m/s every second.", `${SRC.os1} 3.3, 5.1`],
+      ["When the forces on something don't cancel out, what is left over is the net force. It makes the object speed up, slow down or change direction: F = m × a. The heavier the object, the more force it takes to give it the same acceleration.", `${SRC.os1} 5.3`],
+      ["One newton is the force that speeds 1 kg up by 1 m/s every second: 1 N = 1 kg × 1 m/s².", `${SRC.os1} 5.4`],
+      ["Mass (kg) is how much stuff there is. Weight (N) is the force of gravity pulling on it: w = m × g, where g is about 9.8 m/s² on Earth. The standard value is 9.80665; examples round it to 9.80.", `${SRC.os1} 5.4; ${SRC.nist}`],
       ["Worked example: a 12 kg motor weighs 12 × 9.80 = 117.6 N. Backwards, a crate that weighs 294 N has a mass of 294 / 9.80 = 30 kg.", "Worked from w = mg"],
       ["On the Moon, g is about 1.62 m/s², so 1.0 kg weighs about 1.6 N there. Its mass is still 1.0 kg.", `${SRC.os1} 5.4`],
     ], qs: [
@@ -870,44 +873,52 @@
       { k: "mc", q: "A hoist's plate says 500 kg. Is that a mass or a force?", a: ["A mass; its weight is about 4900 N", "A force of 500 N", "A force of 500 kN", "Neither, it's a pressure"], why: "kg is mass. Its weight is 500 × 9.80 = 4900 N." },
     ] },
     { title: "Turning and balance", sub: "Moments, and why long wrenches help", facts: [
-      ["A moment (or torque) is force × the perpendicular distance to the pivot. 100 N on a 0.25 m wrench gives 25 N·m. A longer handle needs less force: 50 N on 0.50 m also gives 25 N·m.", `${SRC.os1} 10.7 (example worked from it)`],
+      ["A moment, also called torque, is a turning effect. The pivot is the point it turns around, like the bolt a wrench turns. Moment = force × distance from the pivot, with the force pushing at right angles (straight across) to the handle. The unit is the newton-metre, N·m.", `${SRC.os1} 10.7`],
+      ["100 N on a 0.25 m wrench gives 100 × 0.25 = 25 N·m. A longer handle needs less force: 50 N × 0.50 m is also 25 N·m.", `${SRC.os1} 10.7 (example worked from it)`],
       ["Worked example: 80 N on a wrench, 250 mm from the bolt. Step 1: 250 mm = 0.25 m. Step 2: 80 × 0.25 = 20 N·m. Skip step 1 and you get 20,000, a thousand times too big.", "Worked from moment = force × distance"],
-      ["Push at an angle and only the part at right angles counts: the force times the sine of the angle. At 30° to the handle that is sin 30° = 0.5, so half the force counts.", `${SRC.os1} 10.7 (example worked from it)`],
-      ["A part that isn't moving is in equilibrium: all the forces add to zero (ΣF = 0) and all the turning effects add to zero (ΣM = 0).", `${SRC.os1} 12.2`],
-      ["Worked example: a 300 N child sits 2 m from a seesaw's pivot. A 400 N adult balances it at 300 × 2 / 400 = 1.5 m on the other side, because the two moments must cancel.", "Worked from ΣM = 0"],
+      ["Push at an angle and only part of the push turns the bolt. The sin button on a calculator gives that part: at 30° to the handle, sin 30° = 0.5, so half the push counts. Straight across, at 90°, sin 90° = 1 and all of it counts. Sine comes properly in trigonometry; here you only read it off a calculator.", `${SRC.os1} 10.7 (example worked from it)`],
+      ["A part that isn't moving is in equilibrium, or balanced: all the forces add up to zero (ΣF = 0) and all the turning effects add up to zero (ΣM = 0). Σ is the Greek capital letter sigma. It means \"add them all up\".", `${SRC.os1} 12.2`],
+      ["Worked example: a 300 N child sits 2 m from a seesaw's pivot: 300 × 2 = 600 N·m. A 750 N adult balances it when 750 × d = 600, so d = 600 / 750 = 0.8 m on the other side.", "Worked from ΣM = 0"],
     ], qs: [
       { k: "num", g: "wrench", q: "You push 100 N at right angles on a wrench, 0.25 m from the bolt. Torque in N·m?", ans: 25, tol: 0.01, unit: "N·m", why: "100 × 0.25 = 25 N·m. Worked from moment = force × distance." },
       { k: "num", g: "wrenchmm", q: "You push 80 N at right angles, 250 mm from the bolt. Torque in N·m?", ans: 20, tol: 0.01, unit: "N·m", why: "250 mm = 0.25 m first. 80 × 0.25 = 20 N·m." },
       { k: "num", g: "wrenchf", q: "A bolt needs 30 N·m. Your wrench is 0.3 m long. How much force at right angles, in N?", ans: 100, tol: 0.01, unit: "N", why: "Force = moment / distance = 30 / 0.3 = 100 N." },
-      { k: "num", g: "angle", q: "You push 100 N on a wrench 0.25 m from the bolt, at 30° to the handle. Torque in N·m?", ans: 12.5, tol: 0.01, unit: "N·m", why: "Only the part at right angles counts: 100 × sin 30° = 50 N. 50 × 0.25 = 12.5 N·m." },
-      { k: "num", g: "seesaw", q: "A 300 N child sits 2 m from a seesaw's pivot. How far from the pivot, on the other side, must a 400 N adult sit to balance it, in m?", ans: 1.5, tol: 0.01, unit: "m", why: "The moments cancel: 400 × d = 300 × 2, so d = 1.5 m." },
+      { k: "num", g: "angle", q: "You push 100 N on a wrench 0.25 m from the bolt, at 30° to the handle. Torque in N·m? (sin 30° = 0.5)", ans: 12.5, tol: 0.01, unit: "N·m", why: "Only the part at right angles counts: 100 × sin 30° = 50 N. 50 × 0.25 = 12.5 N·m." },
+      { k: "num", g: "seesaw", q: "A 300 N child sits 2 m from a seesaw's pivot. How far from the pivot, on the other side, must a 600 N adult sit to balance it, in m?", ans: 1, tol: 0.01, unit: "m", why: "The turning effects cancel: 600 × d = 300 × 2 = 600, so d = 1 m." },
       { k: "mc", q: "You swap to a wrench twice as long. For the same torque, the push you need…", a: ["Halves", "Doubles", "Stays the same", "Quadruples"], why: "Torque = force × distance, so twice the distance needs half the force." },
-      { k: "mc", q: "A bracket is bolted to a wall and doesn't move. Which must be true?", a: ["The forces and the moments on it both add to zero", "Only the forces add to zero", "Only the moments add to zero", "The weight is zero"], why: "Equilibrium needs ΣF = 0 and ΣM = 0." },
+      { k: "mc", q: "A bracket is bolted to a wall and doesn't move. Which must be true?", a: ["The forces and the turning effects on it both add up to zero", "Only the forces add up to zero", "Only the turning effects add up to zero", "Its weight is zero"], why: "Balanced means ΣF = 0 and ΣM = 0." },
     ] },
-    { title: "Stress: force on an area", sub: "MPa, strength and the factor of safety", facts: [
-      ["Stress σ = F / A: the force spread over the area that carries it. With F in N and A in mm², σ comes out in N/mm², which is MPa.", `${SRC.os1} 12.3`],
-      ["Same force, smaller area, more stress: 20 kN on a 200 mm² bar is 100 MPa. On a 100 mm² bar it is 200 MPa.", "Worked from σ = F/A"],
-      ["Worked example: a round rod 10 mm across carries 5 kN. Area = π × 10² / 4 = 78.5 mm². σ = 5000 / 78.5 = 63.7 MPa.", "Worked from σ = F/A and the area of a circle"],
-      ["Strength is the stress a material can take. A36 structural steel yields, bending for good, at 250 MPa.", `${SRC.wiki}: A36 steel`],
-      ["Factor of safety = strength / working stress. A36 at 100 MPa has a factor of safety of 2.5. Below 1, the part fails.", `${SRC.wiki}: Factor of safety`],
+    { title: "Stress: force on an area", sub: "Area, MPa, strength and the factor of safety", facts: [
+      ["Area is the size of a flat surface. Saw straight through a bar and the face you see is its cross-section. A bar 10 mm by 20 mm has a cross-section of 10 × 20 = 200 mm² (square millimetres).", "Worked from area = width × height"],
+      ["Stress is force divided by the area that carries it: σ = F / A. σ is the Greek small letter sigma, the usual symbol for stress. With F in newtons and A in mm², stress comes out in N/mm², which is called a megapascal (MPa).", `${SRC.os1} 12.3`],
+      ["Pressure is the same idea in a liquid or a gas: force on an area. 1 pascal (Pa) is 1 N on 1 m². 1 MPa is a million pascals, the same as 1 N/mm².", `${SRC.os1} 12.3`],
+      ["Same force, smaller area, more stress: 20 kN = 20,000 N on 200 mm² is 20,000 / 200 = 100 MPa. On 100 mm² it is 200 MPa.", "Worked from σ = F/A"],
+      ["Worked example: a round rod 10 mm across carries 5 kN = 5000 N. A circle's area is π × r × r, where π is about 3.14 and r, the radius, is half the width: 3.14 × 5 × 5 = 78.5 mm². Stress = 5000 / 78.5 = 63.7 MPa.", "Worked from σ = F/A and the area of a circle"],
+      ["Strength is the stress a material can take. Below its yield strength, steel springs back when the load comes off; above it, the steel stays bent. A36 structural steel yields at 250 MPa.", `${SRC.wiki}: A36 steel`],
+      ["The working stress is the stress a part really carries in use. Factor of safety = strength / working stress: how many times stronger the part is than it needs to be. A36 at 100 MPa: 250 / 100 = 2.5. Below 1, the part fails.", `${SRC.wiki}: Factor of safety`],
     ], qs: [
-      { k: "num", g: "stress", q: "20 kN pulls on a bar with a 200 mm² cross-section. Stress in MPa?", ans: 100, tol: 0.1, unit: "MPa", why: "20,000 N / 200 mm² = 100 N/mm² = 100 MPa." },
-      { k: "num", g: "rodstress", q: "A round rod 10 mm across carries 5 kN. Stress in MPa?", ans: 63.7, tol: 0.3, unit: "MPa", why: "A = π × 10² / 4 = 78.5 mm². 5000 / 78.5 = 63.7 MPa." },
+      { k: "num", g: "stress", q: "20 kN pulls on a bar with a 200 mm² cross-section. Stress in MPa?", ans: 100, tol: 0.1, unit: "MPa", why: "20 kN = 20,000 N. 20,000 / 200 = 100 N/mm² = 100 MPa." },
+      { k: "num", g: "rodstress", q: "A round rod 10 mm across carries 5 kN. Stress in MPa?", ans: 63.7, tol: 0.3, unit: "MPa", why: "r = 5 mm, so A = π × 5 × 5 = 78.5 mm². 5000 / 78.5 = 63.7 MPa." },
       { k: "num", g: "fos", q: "A36 steel yields at 250 MPa. The working stress is 100 MPa. Factor of safety?", ans: 2.5, tol: 0.01, unit: "", why: "250 / 100 = 2.5." },
       { k: "mc", q: "Same force, but the bar's area is halved. The stress…", a: ["Doubles", "Halves", "Stays the same", "Goes up four times"], why: "σ = F / A. Half the area, twice the stress." },
       { k: "mc", q: "A part's factor of safety works out at 0.8. What does that mean?", a: ["The stress is above what it can take: it fails", "It is 80% stronger than needed", "It is safe, just a bit heavy", "It is exactly at the limit"], why: "Below 1, the working stress is higher than the strength." },
+      { k: "mc", q: "What does the M in MPa stand for?", a: ["Mega, a million", "Milli, a thousandth", "Micro, a millionth", "Metre"], why: "Capital M is mega. Small m is milli." },
+      { k: "mc", q: "1 MPa is the same as…", a: ["1 N/mm²", "1 N/m²", "1 kN/m²", "1 N/cm²"], why: "1 MPa = 1,000,000 N/m², and 1 m² = 1,000,000 mm², so it is 1 N/mm²." },
     ] },
     { title: "Safety from day one", sub: "Hierarchy of controls and lockout", facts: [
-      ["NIOSH's hierarchy of controls, most effective first: elimination, substitution, engineering controls, administrative controls, PPE. The top levels work without people having to remember anything.", "CDC/NIOSH"],
-      ["OSHA's lockout rule is there to stop a machine starting up unexpectedly, or releasing stored energy, while someone works on it. Its six steps: prepare, shut down, isolate, apply lockout devices, relieve stored energy, verify.", OSHA_LOTO],
-      ["Push buttons and selector switches are not energy-isolating devices: a stop button is not a lock, because someone else can press start. A tag is a warning only.", OSHA_LOTO],
-      ["Each lock is removed by the person who put it on, which is why everyone working on the machine fits their own. OSHA allows one exception, under a written procedure, when that person can't be reached.", OSHA_LOTO],
+      ["OSHA is the US government agency that sets and enforces workplace safety rules. NIOSH is the US agency that researches how to prevent injuries at work and recommends what to do.", "OSHA; CDC/NIOSH"],
+      ["NIOSH's hierarchy of controls, most effective first: elimination (remove the hazard), substitution (swap in something safer), engineering controls (change the machine, such as a guard), administrative controls (change how people work: rules, training, signs) and PPE, personal protective equipment such as gloves and goggles. The top levels work without people having to remember anything.", "CDC/NIOSH"],
+      ["Lockout means cutting a machine off from its energy and fitting your own padlock, so nobody can start it while you work on it. Stored energy is energy still there after the power is off, such as a raised weight, a squeezed spring or pressure in a pipe.", OSHA_LOTO],
+      ["OSHA's lockout rule is there to stop a machine starting up, or letting out stored energy, while someone works on it. Its six steps: prepare, shut down, isolate, apply lockout devices, relieve stored energy, verify.", OSHA_LOTO],
+      ["Push buttons and selector switches don't cut a machine off from its energy: a stop button is not a lock, because someone else can press start. A tag is a warning only.", OSHA_LOTO],
+      ["Each lock is taken off by the person who put it on, which is why everyone working on the machine fits their own. OSHA allows one exception, under a written procedure, when that person can't be reached.", OSHA_LOTO],
     ], qs: [
-      { k: "order", q: "Put OSHA's six lockout steps in order.", lines: ["Prepare for shutdown", "Shut the machine down", "Isolate it from its energy", "Apply lockout devices", "Relieve stored energy", "Verify the isolation"], why: "Prepare, shut down, isolate, lock out, relieve stored energy, verify. Verifying last proves the isolation works before anyone reaches in." },
+      { k: "order", q: "Put OSHA's six lockout steps in order.", lines: ["Prepare for shutdown", "Shut the machine down", "Isolate it from its energy", "Apply lockout devices", "Relieve stored energy", "Verify the isolation"], why: "Prepare, shut down, isolate, lock out, relieve stored energy, verify. Verifying last proves the machine really is dead before anyone reaches in." },
       { k: "order", q: "Put NIOSH's hierarchy of controls in order, most effective first.", lines: ["Elimination", "Substitution", "Engineering controls", "Administrative controls", "PPE"], why: "Remove the hazard, swap it for a smaller one, guard it, then rules and training, then PPE last." },
-      { k: "mc", q: "Is a machine's stop button an energy-isolating device?", a: ["No, push buttons aren't", "Yes, once it is pressed", "Yes, if it is red", "Only on small machines"], why: "OSHA 1910.147 says push buttons and selector switches are not energy-isolating devices." },
-      { k: "mc", q: "Two fitters work on one press. Who may take off a fitter's lock?", a: ["Only the fitter who put it on", "Either fitter", "Any supervisor", "Whoever finishes first"], why: "Under 1910.147(e)(3) each device is removed by the person who applied it. The one exception needs a written procedure and is for when that person can't be reached." },
-      { k: "mc", q: "A lockout tag says DO NOT OPERATE. What is it legally?", a: ["A warning only", "An energy-isolating device", "A lock", "A permit"], why: "Tags are warnings; they don't isolate energy." },
+      { k: "mc", q: "Is a machine's stop button enough to lock it out?", a: ["No, someone else can press start", "Yes, once it is pressed", "Yes, if it is red", "Only on small machines"], why: "OSHA 1910.147 says push buttons and selector switches are not energy-isolating devices." },
+      { k: "mc", q: "Two workers are fixing one machine. Who may take off a worker's lock?", a: ["Only the worker who put it on", "Either worker", "Any supervisor", "Whoever finishes first"], why: "Under 1910.147(e)(3) each lock is removed by the person who applied it. The one exception needs a written procedure and is for when that person can't be reached." },
+      { k: "mc", q: "Gloves and goggles are which level of the hierarchy of controls?", a: ["PPE, the last line", "Elimination, the first", "Engineering controls", "Substitution"], why: "PPE is personal protective equipment, the least effective level, because it only works if people wear it right." },
+      { k: "mc", q: "A lockout tag says DO NOT OPERATE. What is it?", a: ["A warning only", "A lock", "A way to cut the power", "A permit"], why: "Tags are warnings; they don't cut the machine off from its energy." },
     ] },
   ];
   const BEGIN_KEY = "begin:mech";
@@ -1006,21 +1017,21 @@
     if (type === "beam") {
       const L = v.L, a = Math.min(Math.max(v.a, 0), L), P = v.P * 1000, R1 = P * (L - a) / L, R2 = P * a / L, M = R1 * a;
       const I = v.b * v.h ** 3 / 12, s = 6 * M * 1000 / (v.b * v.h * v.h), centre = Math.abs(a - L / 2) < 1e-6;
-      const out = [`Load at a = ${fx(a, 2)} m of ${fx(L, 2)} m`, `Reactions: left ${fx(R1 / 1000, 2)} kN, right ${fx(R2 / 1000, 2)} kN`,
-        `Biggest bending moment = R₁ × a = ${fx(M / 1000, 2)} kN·m`, `Bending stress = 6M / (b·h²) = ${fx(s, 1)} MPa`,
-        `Factor of safety against A36 yield (250 MPa) = ${fx(250 / s, 2)}`];
-      out.push(centre ? `Centre deflection = PL³ / (48EI) = ${fx(P * (L * 1000) ** 3 / (48 * v.E * 1000 * I), 2)} mm` : "Deflection: the sourced formula is for a centre load only. Put the load at L/2 to see it.");
+      const out = [`Load at a = ${fx(a, 2)} m of ${fx(L, 2)} m`, `Reactions (the upward push from each support): left ${fx(R1 / 1000, 2)} kN, right ${fx(R2 / 1000, 2)} kN`,
+        `Biggest bending moment (the turning effect that bends it) = R₁ × a = ${fx(M / 1000, 2)} kN·m`, `Bending stress (force per area inside the beam) = 6M / (b·h²) = ${fx(s, 1)} MPa`,
+        `Factor of safety (how many times stronger than needed) against A36 yield, 250 MPa: ${fx(250 / s, 2)}`];
+      out.push(centre ? `Centre deflection (how far the middle sags) = PL³ / (48EI) = ${fx(P * (L * 1000) ** 3 / (48 * v.E * 1000 * I), 2)} mm` : "Deflection: the sourced formula is for a centre load only. Put the load at L/2 to see it.");
       if (s > 250) out.push("Over yield: this beam bends for good.");
       return out;
     }
     if (type === "gears") {
       const r = v.z2 / v.z1, d1 = v.m * v.z1, d2 = v.m * v.z2;
-      return [`Ratio ${fx(r, 3)}:1`, `Pitch diameters ${fx(d1, 1)} mm and ${fx(d2, 1)} mm, centres ${fx((d1 + d2) / 2, 1)} mm apart`,
-        `Output ${fx(v.n / r, 1)} rpm at ${fx(v.T * r, 1)} N·m, turning the other way`, `Power ${fx(v.T * v.n * 2 * PI / 60000, 2)} kW on both sides`, "Press Play to watch them turn at 1/100 speed."];
+      return [`Ratio ${fx(r, 3)}:1: the driven gear turns ${fx(r, 3)} times slower`, `Pitch diameters (where the teeth meet) ${fx(d1, 1)} mm and ${fx(d2, 1)} mm, centres ${fx((d1 + d2) / 2, 1)} mm apart`,
+        `Output ${fx(v.n / r, 1)} rpm at ${fx(v.T * r, 1)} N·m, turning the other way`, `Power ${fx(v.T * v.n * 2 * PI / 60000, 2)} kW on both sides: slower, but with more turning force`, "Press Play to watch them turn at 1/100 speed."];
     }
     if (type === "shaft") {
       const t = 16 * v.T * 1000 / (PI * v.D ** 3);
-      return [`Shear stress τ = 16T / (πD³) = ${fx(t, 1)} MPa`, `Double the diameter and τ drops 8 times.`];
+      return [`Shear stress τ (tau, the twisting stress inside the shaft) = 16T / (πD³) = ${fx(t, 1)} MPa`, `Double the diameter and τ drops 8 times.`];
     }
     if (type === "bolt") {
       const T = v.K * v.F * v.d, A = PI * v.d * v.d / 4, s = v.F * 1000 / A;
@@ -1080,7 +1091,7 @@
       if (ev.target.dataset.mc === "pick") { P.calc = ev.target.value; renderCalc(); save(); sfx("select"); }
       else if (ev.target.dataset.mf) calc();
     });
-    on("input", (ev) => { if (ev.target.dataset.mf) calc(); });
+    on("input", (ev) => { if (ev.target.dataset.mf) { calc(); eng.guideFlag?.("mechCalc"); } });
 
     // ---------- field tools ----------
     // Parts go in from the toolbar; the Parts tab edits the selected one and shows its readouts.
@@ -1125,6 +1136,8 @@
         return;
       }
       const d = PART_DEF[m.part.type];
+      if (m.part.type === "beam") { eng.guideFlag?.("mechPicked"); if (Math.abs(m.part.a - PART_DEF.beam.def.a) > 0.05) eng.guideFlag?.("mechLoad");
+        const bL = m.part.L, ba = Math.min(Math.max(m.part.a, 0), bL), bM = m.part.P * 1000 * (bL - ba) / bL * ba; if (6 * bM * 1000 / (m.part.b * m.part.h * m.part.h) > 250) eng.guideFlag?.("mechFail"); }
       const typing = box.contains(document.activeElement) && document.activeElement.dataset.pf;
       if (!typing || box.dataset.for !== String(m.id)) {
         box.dataset.for = m.id;
@@ -1275,7 +1288,7 @@
     name: "Mechanical kit",
     tool: "the calculators",
     research: "mechanical engineering",
-    next: "Next, the Lessons tab on the right: your role's unit first, then the core every mechanical role shares. The Calculators tab works the formulas with your own numbers.",
+    next: "Next, the Lessons tab: your role's unit first, then the core every mechanical role shares. The Calculators tab works the formulas with your own numbers.",
     mount,
     unitsFor,
     trackUnits,
@@ -1294,7 +1307,28 @@
         ["p", "Before you touch a machine, lock out its energy. A stop button is not a lock. The six steps: 1 Prepare, 2 Shut down, 3 Isolate, 4 Lock out, 5 Relieve energy, 6 Verify."], ["src", "OSHA 29 CFR 1910.147"],
         ["p", "Measure the force. Check the units. Lock out first. Every beginner lesson builds on these three."],
       ],
+      // Words and symbols the video uses before the lessons explain them.
+      words: [
+        ["newton (N)", "The unit of force. 1 N is about the weight of a 100 g mass, such as a small apple."],
+        ["m/s²", "Metres per second, per second: how much the speed goes up each second. It is the unit of acceleration."],
+        ["1 newton = 1 kg × 1 m/s²", "One newton speeds 1 kg up by 1 m/s every second."],
+        ["w = mg", "A formula: weight = mass × g. Letters side by side are multiplied. On Earth g is about 9.8."],
+        ["10⁻³", "One thousandth, 0.001. Milli means this, so 1 mm = 0.001 m."],
+        ["moment", "A turning effect: force × distance from the pivot."],
+        ["N·m", "Newton-metre: newtons times metres, the unit of a turning effect."],
+        ["lock out", "Cut a machine off from its energy and fit your own padlock, so nobody can start it while you work."],
+      ],
       titles: BEGIN.map((u) => [u.title, u.sub]), units: beginnerUnits },
+    // What each role does, for the role picker, and the role that covers the field as a whole.
+    about: (name) => ROLES.find((r) => r[0] === name)?.[2] || "",
+    general: "Mechanical Engineer",
+    // The engine guide for this field: parts and numbers, no scripting needed.
+    guide: [
+      { t: "Pick the beam", d: "Tap the brown beam in the view. The Parts tab shows its numbers.", ok: (s) => s.mechPicked },
+      { t: "Move the load", d: "Drag the red block along the beam. The reactions, the upward push from each support, change as it moves.", ok: (s) => s.mechLoad },
+      { t: "Push it too far", d: "In the Parts tab, raise Load P until the factor of safety drops below 1. That is the point where the beam bends for good.", ok: (s) => s.mechFail },
+      { t: "Try a calculator", d: "Open the Calculators tab and change a number. Each one works a formula from the lessons.", ok: (s) => s.mechCalc },
+    ],
     _test: { partObjects, partReadout, PART_DEF, startScene, CODE, CODE_BR, unitsFor, trackUnits, ROLES, CORE, BR, GEN, CALC, fresh, BEGIN, beginnerUnits },
   };
 })();

@@ -2566,6 +2566,9 @@ M30
   }
 
   window.Engine.kits.cnc = {
+    // What each role does, for the role picker, and the role that covers the field as a whole.
+    about: (name) => ROLES.find((r) => r[0] === name)?.[2] || "",
+    general: "CNC Machinist",
     name: "CNC kit",
     tool: "the simulator",
     research: "CNC",

@@ -578,7 +578,10 @@
     let saveTimer = 0;
     const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => opt.save(eng.project), 700); };
 
+    // A kit can bring its own guide (parts and numbers instead of scripting).
+    const guideSteps = kit?.guide || GUIDE;
     function renderGuide() {
+      const GUIDE = guideSteps;
       const i = GUIDE.findIndex((s) => !s.ok(G));
       const body = $(".eng-guide .gd-card__body");
       if (i === -1) {
@@ -593,12 +596,14 @@
     // Ticks a guide flag once, plays the step sound and saves.
     function flag(k) {
       if (G[k]) return;
+      const GUIDE = guideSteps;
       const before = GUIDE.findIndex((s) => !s.ok(G));
       G[k] = true;
       const after = GUIDE.findIndex((s) => !s.ok(G));
       if (after !== before) { FX.sfx[after === -1 ? "complete" : "correct"]?.(); renderGuide(); }
       save();
     }
+    eng.guideFlag = flag;
 
     function renderList() {
       const ul = $(".eng-list");
